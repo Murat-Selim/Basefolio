@@ -1,0 +1,43 @@
+# Sabitler ve proje kararları
+
+Kaynak: `basefolio_mvp_build_spec.md`. Bu dosya uygulama kodu veya ortam yapılandırması değildir.
+
+## Ürün ve kapsam
+- Ürün: Basefolio — Create → Publish → Copy → Earn.
+- Roller: Creator, Copier, Platform.
+- Başlangıç: paper stock portfolios + Base testnet USDC settlement.
+- Satın alma belirli strateji sürümüne erişim verir; yeni sürümler otomatik satın alınmış sayılmaz.
+- Kullanıcı fonları kullanıcının cüzdanında kalır; kullanıcı onayı olmadan trade yapılmaz.
+- Arena, Reward Box, leverage, perpetuals, cross-chain ve izinsiz otomatik trading MVP dışıdır.
+
+## Ekonomik sabitler
+| Alıcı | Pay |
+|---|---:|
+| Creator | %85 |
+| Platform | %10 |
+| Reward Pool | %5 |
+
+- USDC hesapları integer base units ile yapılır. Base Sepolia (84532) resmi Circle USDC adresi: `0x036CbD53842c5426634e7929541eC2318f3dCF7e`; kontrat kurulumu 6 decimals şartını kontrol eder.
+- Örnek fiyatlar: 0.01–5 USDC; bu aralık belgede örnektir, henüz zorunlu kontrat limiti değildir.
+- Referans demo: 0.50 USDC → 0.425 creator / 0.05 platform / 0.025 reward pool.
+- Gas ve DEX masrafları copy fee'den ayrıdır.
+- Platform ve reward payları aşağı yuvarlanır; kalan tüm base units creator'a gider. Toplam korunumu test edilir.
+- Aynı kullanıcı aynı sürüm için ikinci kez ödeme yapamaz. Yeni sürüm ayrıca satın alınır. Beklenen fiyat kontrata gönderilir; fiyat değişirse işlem reddedilir.
+
+## Teknik yönelim
+- Frontend: Next.js, TypeScript, Tailwind CSS, shadcn/ui, wagmi/viem.
+- Contracts: Solidity 0.8.30, OpenZeppelin, Hardhat 3 + viem/Node test runner; StrategyRegistry ve StrategyMarketplace.
+- Backend: Next.js TypeScript Route Handlers, Node.js 24 yerleşik SQLite. Kullanıcının 2026-10-31 talimatıyla PostgreSQL kaldırıldı ve Foundry yerine Hardhat seçildi.
+- Agent: LLM önerisi + deterministik Policy Validator.
+- Validator: allocation toplamı %100, izinli token, minimum USDC, varlık yoğunlaşması ve risk kuralları.
+- Ücretli ayrıntılar backend erişim kontrolüyle sunulur; onchain hash/erişim kanıtı tutulur.
+- Giriş: EOA cüzdan imzası, 5 dakikalık tek kullanımlık challenge ve 24 saatlik HttpOnly oturum cookie'si. Demo giriş testnet modunda kapalıdır.
+- SQLite demo/testnet verileri ayrı dosyalarda tutulur. Tek Node instance ve kalıcı özel disk hedeflenir; serverless/geçici dosya sistemi desteklenmez.
+- AI: opsiyonel sunucu HTTP adapter'ı. Anahtar/endpoint olmadan deterministik demo taslağı; kişiselleştirme policy kurallarıyla yapılır. Canlı LLM doğrulaması henüz yapılmadı.
+- Paper değerleme: deterministik simüle fiyat beslemesi, token birimleri ve USDC 6 ondalıklı integer. Rebalance eşiği 500 bps (5 puan) sapma; rebalance yalnızca açık kullanıcı onayıyla, paper olarak ve ücretsiz modellenir.
+- Sürüm numaraları zincirde belirlenir; backend, içerik hash'ini zincirdeki kaydı olmayan ilk sürümle eşleştirir. Numaralarda boşluk olabilir (içeriği kaybolan sürüm listelenmez).
+- Emekli sürüm: `retireVersion` tek yönlüdür, yalnızca creator çağırır; yeni satın almaları engeller, mevcut erişimleri korur. Marketplace yalnızca `isPurchasable` sürümleri satar.
+- Yayın kurtarma: içerik yalnızca zincirdeki `metadataHash` ve `versionHash` ile eşleşirse kaydedilir. `metadataHash` = keccak256(JSON {name, description, category, risk}, kırpılmış).
+- Testnet RPC varsayılanı: `https://sepolia.base.org`.
+- Base Sepolia deploy (2026-12-05, kayıt `deployments/base-sepolia.json`): StrategyRegistry `0x9d646d474ba0d1bf03e61453898c160b7f9e3e90` (blok 67880263), StrategyMarketplace `0xeb6976fb3a3bbb4f3acae20617f6e5610ac0cd39` (blok 67880271). Deployer/admin ve reward pool `0xD4975A2FE4Fb5B7773cE6b037032f20931Af1116`, platform `0xf0E1D5A1Aa4DdA4E24115831f887a95064d8cF8A`. Kontrat kodu değişirse yeniden deploy ve adres güncellemesi gerekir.
+- Deploy kuralları: önce salt-okur ön kontrol; Base Sepolia deploy'u `CONFIRM_TESTNET_DEPLOY=yes` ister, iki blok onayı bekler, mevcut `deployments/base-sepolia.json` kaydının üzerine yazmaz. Platform ve reward pool adresleri farklı ve sıfırdan farklı olmalı. `REGISTRY_DEPLOY_BLOCK` gerçek deploy bloğundan sonra olamaz.

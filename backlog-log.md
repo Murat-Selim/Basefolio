@@ -1,0 +1,79 @@
+# Backlog değişim günlüğü
+
+Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını gerçek kontrol sonuçlarıyla destekle.
+
+## 2026-10-31 — Proje hazırlığı
+- PREP-01 tamamlandı: `basefolio_mvp_build_spec.md` incelendi; AGENTS.md, CLAUDE.md, const.md, notes.md, backlog.md, backlog-log.md ve reports/ oluşturuldu.
+- PREP-02 tamamlandı: Kullanıcı ekran görüntüsü arayüz referansı olarak notes.md içine kaydedildi.
+- PREP-03 açık: shadcn/ui skill'i mevcut katalogda ve yerel kullanıcı skill klasörlerinde bulunamadı.
+- İşler MVP kapsamına göre sıralandı; kaynak MVP belgesi değiştirilmedi.
+- Build ve runtime testleri başlatılmadı; bu aşamanın kapsamı proje hazırlığıdır.
+
+## 2026-10-31 — shadcn/ui skill kurulumu
+- Kullanıcının istediği `npx skills add shadcn/ui` komutu tamamlandı.
+- `.agents/skills/shadcn` ve `.agents/skills/migrate-radix-to-base` kuruldu; `skills-lock.json` oluşturuldu.
+- PREP-03 tamamlandı: shadcn SKILL.md okundu, kurulum dosyaları ve lock kaydı kontrol edildi.
+- Uygulama veya UI bileşeni kurulmadı; build başlamadı.
+
+## 2026-10-31 — İlk yerel build
+- Next.js 16.4.3, TypeScript, Tailwind 4 ve resmi shadcn/ui bileşenleriyle Discover, Build & Publish, My Portfolio, Creator Dashboard ve My Purchases ekranları kuruldu.
+- Kullanıcı talimatıyla PostgreSQL kaldırıldı, Node 24 SQLite kullanıldı; Foundry yerine Hardhat 3.21.2'ye geçildi. MVP teknik mimari satırları bu kararla güncellendi.
+- StrategyRegistry/StrategyMarketplace, %85/%10/%5 atomic split, fiyat koruması, sürüm erişimi ve testnet deployment script'i hazırlandı.
+- Public/paid veri ayrımı, cüzdan challenge/oturumu, opsiyonel AI adapter, deterministik validator, demo kopyalama ve onaylı paper kayıtlar eklendi.
+- `npm test`: 5 uygulama testi ve 1 kapsamlı Hardhat kontrat testi geçti. `npm run build` ve TypeScript kontrolü geçti.
+- Uygulama içi tarayıcıda demo satın alma → Conservative uyarlama → 1000 USDC paper portföy ve creator 0.425 USDC gelir doğrulandı. 390px mobil ve 1440px masaüstü kontrol edildi.
+- Tarayıcı testinde görülen localhost/127.0.0.1 Origin uyuşmazlığı düzeltildi ve regresyon testi eklendi.
+- Gerçek testnet deployment/ödeme ve canlı LLM entegrasyonu yapılmadı. Paper performans takibi ve reputation tamamlanmadı; backlog'da açık bırakıldı.
+- Rapor: `reports/2026-10-31-initial-build.md`.
+
+## 2026-10-31 — Navbar ikonları ve sadeleştirme
+- Navbar'a sayfalara özel Lucide ikonları, mavi aktif sekme yüzeyi, hover ve klavye focus stili eklendi.
+- Kartlar, yayın butonu ve bildirimlerdeki dekoratif v1/vN etiketleri kaldırıldı. Sürüm seçimi ayrıntı penceresinde açık adla korunuyor; veri ve satın alma sürümleri değişmedi.
+- Doğrulama: `npm run typecheck` başarılı. Uygulama içi tarayıcıda beş menüde birer ikon, aktif sekme geçişi ve Discover'da vN etiketi bulunmadığı doğrulandı. Görsel: `reports/2026-10-31-navbar.png`.
+
+## 2026-10-31 — Marka ikonu düzeltmesi
+- Kullanıcı, Basefolio yanındaki b. logosunu kastettiğini belirtti. Yanlış yorumla eklenen menü ikonları ve sekme yüzeyi geri alındı.
+- Metin tabanlı b. yerine mavi zeminli katmanlı portföy SVG sembolü eklendi. Navbar ve favicon aynı `/icon.svg` dosyasını kullanır.
+- v1/vN etiketlerinin kaldırılması korundu.
+- Doğrulama: TypeScript kontrolü geçti; uygulama içi tarayıcıda `/icon.svg` yüklendi ve yeni marka sembolü görüldü. Görsel: `reports/2026-10-31-brand-icon.png`.
+
+## 2026-10-31 — Menü ikonlarını koruma
+- Kullanıcı menü ikonlarını da beğendiğini belirtti. Beş sayfaya özel ikonlar ve mavi aktif sekme stili geri eklendi; yeni marka logosu ve v1 etiketlerinin kaldırılması korundu.
+
+## 2026-12-05 — PAPER-01 paper değerleme ve rebalance
+- `src/lib/paper.ts`: deterministik, açıkça "simüle" etiketli fiyat beslemesi (2026-01-01 başlangıçlı, tohumlu rastgele yürüyüş), integer holdings alımı (yuvarlama artığı USDC'de kalır), değer serisi, getiri, max/güncel drawdown, hedef/güncel ağırlık sapması ve 5 puan eşikli rebalance önerisi.
+- API: `bootstrap` portföylere `valuation` ve `paper` saatini ekler; ham holdings olayları yanıtta gönderilmez. `POST portfolios/:id/rebalance` açık onay (`approved:true`), güncel `expectedDay`, sahiplik ve eşik kontrolü ister. `POST paper/advance` yalnızca demo modunda simülasyon saatini 1–90 gün ileri alır. Eski portföyler açılış holdings'ini `createdAt` gününden türetir.
+- UI: My Portfolio kartı simüle değer, getiri, drawdown, değer eğrisi, güncel/hedef ağırlık, işlem listeli rebalance önizlemesi ve "Onaylıyorum, uygula" adımı gösterir. Demo saat ilerletme butonu eklendi.
+- Doğrulama: `npm test` 8 uygulama testi (3 yeni paper testi + genişletilmiş API testi) ve 1 Hardhat testi geçti; `npm run typecheck` ve `next build` başarılı. Uygulama içi tarayıcıda izole QA veritabanıyla satın alma → paper portföy → 270 gün simülasyon → %7.43 sapma önerisi → onaylı rebalance (değer korunarak ağırlıklar hedefe döndü) doğrulandı; konsol hatası yok, 375px mobilde yatay taşma yok.
+- Yeni açık iş: PRICE-01 (gerçek fiyat kaynağı). Rapor: `reports/2026-12-05-paper-portfolio.md`.
+
+## 2026-12-05 — RECOVERY-01 yarım kalan yayınların kurtarılması
+- Sorun: Creator yayını iki zincir işlemi (`createStrategy`, `publishVersion`) ve bir backend kaydından oluşuyor. Arada kesilirse strateji zincirde kalıp Basefolio'da görünmüyordu. Ayrıca backend yeni sürüme `versions.length+1` numarası verdiği için zincirde kaydı eksik bir sürüm sonraki tüm sürüm yayınlarını kalıcı olarak kilitliyordu.
+- Backend: `GET creator/recovery` (yalnızca testnet) creator'ın `StrategyCreated` olaylarını tarar; kaydı olmayan zincir stratejilerini ve kayıtlı stratejilerdeki fiyat farkını/eksik sürümleri raporlar. Tarama `REGISTRY_DEPLOY_BLOCK`'tan başlar, yoksa son 50.000 bloğu 10.000'lik parçalarla tarar. `POST strategies/:id/sync` fiyatı zincirden alır (yalnızca creator). Sürüm kaydı artık içerik hash'ini zincirde kaydı olmayan ilk sürümle eşleştirip zincir numarasını kullanır. Testnet yayınında ad/açıklama/kategori/risk, zincirdeki `metadataHash` ile doğrulanır (`src/lib/hash.ts` ortak `metadataHash`).
+- UI: Yayın ve sürüm içeriği zincir işleminden önce tarayıcıda (`localStorage`) saklanır, backend onayından sonra silinir. Creator Dashboard'da testnet modunda "Yarım kalan yayınlar" paneli var: eşleşen taslak veya Build formuyla kaydı tamamlama (gerekirse eksik `publishVersion` gönderilir), fiyatı zincirden alma, saklanan taslakla eksik sürümü kaydetme. Eşleşmeyen içerikle buton kapalıdır.
+- `chainClient()` testlerde yerel Hardhat istemcisiyle değiştirilebilir. `scripts/deploy.ts` deploy blok numarasını yazar; `.env.example`'a `REGISTRY_DEPLOY_BLOCK` eklendi.
+- Doğrulama: `npm test` 9 uygulama testi (yeni `tests/recovery.test.ts`: testnet modu API + süreç içi Hardhat zinciri; yetim strateji, yanlış metadata/kurallar/başka cüzdan reddi, fiyat eşitleme, v2 boşluğu sonrası v3 kaydı, iki cüzdanlı 0.75 USDC ödeme ve 637500/75000/37500 split, iki blok onayı, yanlış sürüm reddi) ve 1 Hardhat kontrat testi geçti. `npm run typecheck` ve `next build` başarılı. Uygulama içi tarayıcıda yerel `hardhat node` + testnet modu ile panel, #1 kaydının tamamlanması ve 0.5→0.9 USDC fiyat eşitlemesi doğrulandı; konsol hatası yok. Cüzdan işlemi gerektiren "sürümü zincirde yayımla" adımı tarayıcıda denenmedi (cüzdan eklentisi yok).
+- Yeni açık işler: SEC-01 (terk edilmiş sürüm satın alma riski), UPG-01 (Next.js güvenlik yükseltmesi). Rapor: `reports/2026-12-05-recovery.md`.
+
+## 2026-12-05 — SEC-01 emekliye ayrılmış sürümler
+- Kullanıcı SEC-01'e geçilmesini istedi; kontrat değişikliği bu kapsamda yapıldı. Kontratlar henüz Base Sepolia'ya deploy edilmemişti.
+- `StrategyRegistry`: `versionRetired` mapping, `retireVersion(id, version)` (yalnızca creator, var olan ve emekli olmayan sürüm, tek yönlü), `isPurchasable(id, version)`, `VersionRetired` event'i, `InvalidVersion` hatası.
+- `StrategyMarketplace.purchaseCopy`: sürüm kontrolü `registry.isPurchasable` ile yapılır; emekli veya hiç yayımlanmamış sürüm `InvalidVersion` ile reddedilir. Mevcut `hasAccess` kayıtları etkilenmez.
+- Backend: sürüm kaydı emekli zincir sürümlerini atlar; kurtarma raporu kaydı eksik sürümleri `missingVersions` (hâlâ satın alınabilir) ve `retiredVersions` olarak ayırır.
+- UI: Kurtarma panelinde her eksik sürüm için onay kutulu "vN sürümünü satıştan kaldır" butonu (cüzdanla `retireVersion`). Metin, Basefolio'nun listelemediği bu sürümlerin kontrattan satın alınabildiğini ve işlemin geri alınamadığını belirtir.
+- Doğrulama: Hardhat kontrat testi yeni durumları kapsıyor (başka hesap reddi, olmayan/0/ikinci kez emekliye ayırma reddi, satın alma reddi, mevcut erişimin korunması, sonraki sürümün satılabilir kalması) ve geçti. `tests/recovery.test.ts` testnet modu API'sinde v2'nin emekliye ayrılmadan önce satın alınabilir olduğunu, sonra rapordan düştüğünü, kaydedilemediğini ve satın alınamadığını doğruluyor. `npm test` 9 uygulama + 1 kontrat testi geçti; typecheck ve `next build` başarılı. Uygulama içi tarayıcıda yerel zincir + testnet modunda buton ve uyarı metni görüldü; butona basılması (cüzdan eklentisi gerekir) tarayıcıda denenmedi.
+- Rapor: `reports/2026-12-05-sec-01-retired-versions.md`.
+
+## 2026-12-05 — DEPLOY-01 testnet deploy hazırlığı
+- Kullanıcı "Testnet deploy hazırlığı"nı seçti. Kapsam yalnızca hazırlık: Base Sepolia'ya bağlanılmadı, işlem gönderilmedi, test ETH harcanmadı.
+- `scripts/deploy-lib.ts`: `preflight` (ağ, resmi USDC kodu/decimals/sembol, platform/reward adresleri geçerli-sıfır olmayan-farklı, iki deploy için gas tahmini ×2 ve bakiye), `deployPair`, `checkDeployment` (kontrat kodu, Marketplace'in USDC/registry/platform/reward bağlantıları, paused, admin rolü, `REGISTRY_DEPLOY_BLOCK` doğruluğu). Base Sepolia USDC adresi ortam değişkeninden alınmaz.
+- Komutlar: `contracts:preflight` (salt-okur), `contracts:deploy` (CONFIRM_TESTNET_DEPLOY=yes, önce preflight, `deployments/base-sepolia.json` varsa durur, sonra doğrulama ve .env satırları), `contracts:check` (uygulamanın yapılandırılmış adreslerini doğrular). `DEPLOY_NETWORK=local` yerel Hardhat provası; yerelde MockUSDC deploy edilir. npm script'leri `--env-file-if-exists=.env.local` kullanır.
+- Doğrulama: yeni `tests/deploy.test.ts` (süreç içi Hardhat: alıcı adresi kuralları, yanlış ağ/decimals/EOA USDC/yetersiz bakiye/aynı alıcı reddi, ön kontrolün işlem göndermemesi, deploy sonrası temiz doğrulama, geç deploy bloğu hatası, erken blok uyarısı, ters alıcı, yer değiştirmiş adresler, yanlış USDC, yanlış admin). `npm test` 11 uygulama + 1 kontrat testi geçti; `npm run typecheck` ve script'lerin ayrı tsc kontrolü başarılı. CLI'ler `npm run contracts:node` üzerinde uçtan uca çalıştırıldı: preflight, deploy (MockUSDC, registry blok 2, marketplace blok 3), check; geç blok ve yanlış platform hataları, onaysız Base Sepolia deploy reddi ve hatalı key reddi görüldü.
+- Rapor: `reports/2026-12-05-deploy-prep.md`.
+
+## 2026-12-05 — DEPLOY-01 Base Sepolia deploy
+- Kullanıcı test cüzdanını hazırlayıp "deploy başla" dedi. Kullanıcı key ve adresleri iki kez `.env.example` şablonuna yazmıştı; değerler okunmadan git dışındaki `.env.local`'e taşındı, şablondaki satırlar boşaltıldı. Key hiçbir çıktıda gösterilmedi.
+- İlk iki ön kontrol deployer bakiyesi 0 olduğu için durdu (ETH önce platform adresine gitmişti); işlem gönderilmedi. Kullanıcı deployer'a 0.0003 ETH aktardıktan sonra ön kontrol geçti (uyarı: reward pool deployer ile aynı adres).
+- `CONFIRM_TESTNET_DEPLOY=yes npm run contracts:deploy`: StrategyRegistry `0x9d646d474ba0d1bf03e61453898c160b7f9e3e90` (tx `0x9a1fc614…0706`, blok 67880263), StrategyMarketplace `0xeb6976fb3a3bbb4f3acae20617f6e5610ac0cd39` (tx `0x5e7b77c4…15d7`, blok 67880271). Deploy sonrası doğrulama geçti; kayıt `deployments/base-sepolia.json`.
+- `.env.local`: `APP_MODE=testnet`, iki kontrat adresi ve `REGISTRY_DEPLOY_BLOCK=67880263`. `npm run contracts:check` geçti (geçmiş blok sorgusu dahil).
+- Denenmedi: uygulamanın testnet modunda bu adreslerle çalıştırılması (aynı klasörde başka bir oturumun dev sunucusu açık olduğu için ikinci sunucu başlatılamadı), cüzdanla yayın/satın alma (E2E-01).

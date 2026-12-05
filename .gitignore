@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env*
+!.env.example
+.data/
+artifacts/
+out/
+cache/
+*.tsbuildinfo
+reports/*.png
+deployments/local.json

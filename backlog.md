@@ -1,0 +1,54 @@
+# Basefolio backlog
+
+Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı. Tamamlanan uygulama işleri, gerçek testnet E2E kabulü anlamına gelmez.
+
+## P0 — Hazırlık
+- [x] PREP-01: MVP belgesini incele; ortak yönergeleri ve takip dosyalarını oluştur.
+- [x] PREP-02: Kullanıcının görselini tasarım referansı olarak belgele.
+- [x] PREP-03: shadcn/ui skill'ini kur ve oku; `.agents/skills/shadcn/SKILL.md` mevcut.
+- [x] PREP-04: Araçları, paket yöneticisini ve yerel geliştirme gereksinimlerini kontrol et.
+- [x] PREP-05: Ağ/USDC, kimlik doğrulama, AI sağlayıcısı, yuvarlama ve tekrar satın alma kararlarını kaydet.
+
+## P1 — Temel ve domain
+- [x] CORE-01: Next.js/TypeScript/Tailwind temelini; `.env.example` ve kurulum README'sini oluştur. Sırlar repoya girmemeli.
+- [x] CORE-02: Strategy, immutable version, purchase, user policy ve paper portfolio veri modelini kur. Paid details public yanıtlardan ayrılmalı.
+- [x] CORE-03: Deterministik validator uygula. Hatalı toplam, yasak token ve kullanıcı limiti ihlalleri reddedilmeli.
+
+## P2 — Contracts ve erişim
+- [x] PAY-01: StrategyRegistry; creator yetkileri, fiyat güncelleme ve sürüm yayımlama.
+- [x] PAY-02: StrategyMarketplace; SafeERC20/ReentrancyGuard, %85/%10/%5 atomic split ve sürüm bazlı erişim kaydı.
+- [x] PAY-03: Kontrat testleri: çift ödeme, yanlış sürüm, decimals, yuvarlama, split toplamı, reentrancy ve yetki kontrolü.
+- [x] PAY-04: Deployment scriptleri ve resmi testnet USDC yapılandırması.
+- [ ] ACCESS-01: Cüzdan kimlik doğrulaması ve zincirden doğrulanan satın alma erişimi. Yetkisiz istek ücretli ayrıntılara erişememeli.
+
+## P3 — Arayüz ve creator/copier akışları
+- [x] UI-01: Referansa dayalı responsive shadcn/ui tasarım sistemi ve uygulama navigasyonu.
+- [x] UI-02: Discover filtreleri ve Strategy Detail; demo/verified ayrımı, fiyat ve sürüm bilgisi.
+- [x] UI-03: Build & Publish; AI veya manuel draft, policy doğrulaması, fiyatlandırma ve sürüm yayımlama.
+- [ ] UI-04: Cüzdan bağlantısı ve satın alma; approval/payment durumları, hata/ret/tekrar deneme ve erişim güncellemesi.
+- [ ] AI-01: Satın alınan sürümü kullanıcı riskine göre uyarla; gerekçe ve validator sonucunu sun.
+- [x] PAPER-01: Kullanıcı onayıyla paper execution ve My Portfolio; holdings, performans, drawdown ve rebalance önerisi. (Simüle fiyat beslemesiyle; gerçek fiyat kaynağı PRICE-01.)
+- [x] UI-05: My Purchases ve Creator Dashboard; satın alınan sürüm, kopyalamalar, gelir ve yeni satışlar için fiyat güncelleme.
+
+## P4 — Demo ve kabul
+- [x] DEMO-01: Açıkça örnek etiketli seed stratejiler ve demo performans verileri.
+- [ ] E2E-01: İki ayrı cüzdanla 0.50 testnet USDC ödeme; 0.425/0.05/0.025 dağılımını ve sürüm erişimini doğrula.
+- [x] E2E-02: Demo modunda satın alma → kişiselleştirme → validator → kullanıcı onayı → paper portfolio akışını API ve uygulama içi tarayıcıda doğrula.
+- [x] QA-01: İlgili testler, typecheck/build, yetkisiz erişim ve temel responsive/klavye kontrolleri; sonuçları reports'a yaz.
+- [x] DOC-01: Kurulum, testnet deployment, demo adımları ve bilinen sınırları README'de tamamla; MVP kabul listesini kanıtlarla değerlendir.
+
+## Açık işlerin güncel durumu
+- ACCESS-01 / UI-04: Cüzdan imzası, allowance, purchase receipt ve hasAccess kodu hazır. Testnet modu API; yerel Hardhat zincirinde iki cüzdanla imza girişi, ödeme, 85/10/5 split, iki blok onayı, yanlış sürüm reddi ve erişim için entegrasyon testiyle doğrulandı (`tests/recovery.test.ts`). Gerçek Base Sepolia ve tarayıcı cüzdan eklentisiyle akış henüz denenmedi.
+- AI-01: Deterministik risk uyarlaması ve gerekçe çalışıyor; canlı LLM adapter'ı bağlı değil.
+- PAPER-01: Tamamlandı. Holdings integer birimlerle tutuluyor; simüle fiyatla değer, getiri, max/güncel drawdown, 5 puan sapma sinyali ve açık onaylı paper rebalance çalışıyor.
+- [ ] PRICE-01: Doğrulanmış tokenized stock fiyat kaynağı (ihraççı/oracle) seçilince simüle beslemeyi değiştir; fiyat tazeliği kontrolü ekle. Kaynak seçimi kullanıcı kararı gerektirir.
+- E2E-01: Kontratlar Base Sepolia'da (DEPLOY-01). Kalan: iki ayrı test cüzdanı (creator ve copier), copier için Circle faucet'ten test USDC ve her ikisi için az miktarda test ETH; tarayıcı cüzdan eklentisiyle yayın ve satın alma akışı.
+- [ ] REP-01: Doğrulanabilir performans kaynağı ve gerçek risk-adjusted reputation hesaplamasını ekle; mevcut örnek getirileri gerçek puanlamada kullanma.
+- [x] RECOVERY-01: Yarıda kalan creator registry/version yayınlarını zincirden geri yükleme akışı ekle. (Yerel Hardhat zincirinde testnet modu API ve UI ile doğrulandı; Base Sepolia'da denenmedi.)
+- [x] SEC-01: Zincirde yayımlanmış ama içeriği olmayan (terk edilmiş) sürümlerin satın alınmasını engelle. `StrategyRegistry.retireVersion` + `isPurchasable`; Marketplace emekliye ayrılmış sürümü reddeder. Kontratlar testnet'e deploy edilmeden önce değişti; yeniden deploy maliyeti yok.
+- [x] DEPLOY-01: Testnet deploy hazırlığı: salt-okur ön kontrol (`contracts:preflight`), korumalı deploy + deploy sonrası bağlantı doğrulaması ve `deployments/base-sepolia.json` kaydı, uygulama yapılandırma kontrolü (`contracts:check`). Yerel Hardhat düğümünde prova edildi; 2026-12-05'te Base Sepolia'ya deploy edildi ve `contracts:check` geçti (adresler const.md).
+- [ ] UPG-01: `next build`, Next.js 16.4.3 için bilinen güvenlik açığı uyarısı veriyor; sürüm yükseltmesini değerlendir.
+- Kanıt ve sınırlar: `reports/2026-10-31-initial-build.md`.
+
+## MVP sonrası
+- [ ] V2-01: Portfolio Arena, RewardVault ve kazanılmış ödül claim deneyimi; ayrı kapsam değerlendirmesi gerekir.

@@ -1,0 +1,133 @@
+import { encodeDeployData, erc20Abi, getAddress, isAddress, parseAbi, zeroAddress, zeroHash, type Abi, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
+import { USDC } from "../src/lib/chain";
+
+// Shared by the deploy/preflight/check scripts and tests/deploy.test.ts.
+// Preflight and checks are read-only: they never send a transaction.
+export type Network = "base-sepolia" | "local";
+export interface Target { network: Network; chainId: number; confirmations: number; usdc?: Address }
+export const TARGETS: Record<Network, Target> = {
+  // Circle's official Base Sepolia USDC (verified in PAY-04; see const.md). Never taken from env.
+  "base-sepolia": { network: "base-sepolia", chainId: 84532, confirmations: 2, usdc: USDC },
+  // Local Hardhat node rehearsal: a fresh MockUSDC is deployed instead.
+  local: { network: "local", chainId: 31337, confirmations: 1 },
+};
+export interface Artifact { abi: Abi; bytecode: Hex }
+export interface Report { errors: string[]; warnings: string[] }
+export interface Deployment {
+  network: Network; chainId: number; deployer: Address; usdc: Address; platform: Address; rewardPool: Address;
+  registry: Address; marketplace: Address; registryDeployBlock: string; registryTx: Hex; marketplaceTx: Hex; deployedAt: string;
+}
+
+const checkAbi = parseAbi([
+  "function usdc() view returns (address)", "function registry() view returns (address)",
+  "function platform() view returns (address)", "function rewardPool() view returns (address)",
+  "function hasRole(bytes32 role, address account) view returns (bool)", "function nextId() view returns (uint256)",
+  "function paused() view returns (bool)",
+]);
+const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+export function parseRecipients(platform?: string, reward?: string, deployer?: Address): Report & { platform?: Address; rewardPool?: Address } {
+  const r: Report = { errors: [], warnings: [] };
+  const valid = (v: string | undefined, name: string) => {
+    if (!v || !isAddress(v)) { r.errors.push(`${name} geçerli bir adres değil.`); return undefined; }
+    if (same(v, zeroAddress)) { r.errors.push(`${name} sıfır adres olamaz.`); return undefined; }
+    return getAddress(v);
+  };
+  const platformAddr = valid(platform, "PLATFORM_ADDRESS"), rewardAddr = valid(reward, "REWARD_POOL_ADDRESS");
+  if (platformAddr && rewardAddr && same(platformAddr, rewardAddr)) r.errors.push("PLATFORM_ADDRESS ve REWARD_POOL_ADDRESS farklı olmalı; aksi halde %10/%5 payları ayırt edilemez.");
+  for (const [a, n] of [[platformAddr, "PLATFORM_ADDRESS"], [rewardAddr, "REWARD_POOL_ADDRESS"]] as const)
+    if (a && deployer && same(a, deployer)) r.warnings.push(`${n} deployer adresiyle aynı. Testnet için çalışır, ancak payları ayrı izlemek zorlaşır.`);
+  return { ...r, platform: platformAddr, rewardPool: rewardAddr };
+}
+
+async function checkUsdc(client: PublicClient, usdc: Address, r: Report) {
+  if (!(await client.getCode({ address: usdc }))) { r.errors.push(`USDC adresinde kontrat yok: ${usdc}`); return; }
+  const [decimals, symbol] = await Promise.all([
+    client.readContract({ address: usdc, abi: erc20Abi, functionName: "decimals" }),
+    client.readContract({ address: usdc, abi: erc20Abi, functionName: "symbol" }),
+  ]);
+  if (decimals !== 6) r.errors.push(`USDC decimals 6 değil: ${decimals}`);
+  if (symbol !== "USDC") r.errors.push(`USDC sembolü beklenmedik: ${symbol}`);
+}
+
+// Read-only: chain id, USDC contract, recipients and whether the deployer can pay for both deployments.
+export async function preflight(o: { client: PublicClient; target: Target; deployer: Address; platform?: string; reward?: string; registry: Artifact; marketplace: Artifact; usdc?: Address }) {
+  const rec = parseRecipients(o.platform, o.reward, o.deployer);
+  const r: Report & { estimatedCost?: bigint; balance?: bigint } = { errors: [...rec.errors], warnings: [...rec.warnings] };
+  const chainId = await o.client.getChainId();
+  if (chainId !== o.target.chainId) { r.errors.push(`Ağ ${chainId}; ${o.target.network} için ${o.target.chainId} bekleniyordu.`); return r; }
+  const usdc = o.target.usdc ?? o.usdc;
+  if (usdc) await checkUsdc(o.client, usdc, r);
+  const [balance, gasPrice, gasRegistry] = await Promise.all([
+    o.client.getBalance({ address: o.deployer }), o.client.getGasPrice(),
+    o.client.estimateGas({ account: o.deployer, data: deployData(o.registry, [o.deployer]) }),
+  ]);
+  // The marketplace constructor reads USDC decimals; without a USDC yet (local) use a fixed upper bound.
+  const gasMarket = usdc && !r.errors.length
+    ? await o.client.estimateGas({ account: o.deployer, data: deployData(o.marketplace, [usdc, o.deployer, rec.platform ?? o.deployer, rec.rewardPool ?? o.deployer, o.deployer]) })
+    : 3_000_000n;
+  // 2x margin for gas price movement between preflight and inclusion.
+  r.estimatedCost = (gasRegistry + gasMarket) * gasPrice * 2n; r.balance = balance;
+  if (balance < r.estimatedCost) r.errors.push(`Deployer bakiyesi yetersiz: ${balance} wei var, tahmini ${r.estimatedCost} wei gerekli (2x pay dahil).`);
+  return r;
+}
+
+function deployData(a: Artifact, args: unknown[]): Hex { return encodeDeployData({ abi: a.abi, bytecode: a.bytecode, args }); }
+
+// Read-only: the deployed pair is wired to the right token, registry and recipients.
+export async function checkDeployment(o: { client: PublicClient; target: Target; registry: Address; marketplace: Address; usdc?: Address; platform?: Address; rewardPool?: Address; admin?: Address; deployBlock?: bigint }) {
+  const r: Report = { errors: [], warnings: [] };
+  const chainId = await o.client.getChainId();
+  if (chainId !== o.target.chainId) { r.errors.push(`Ağ ${chainId}; ${o.target.chainId} bekleniyordu.`); return r; }
+  for (const [a, n] of [[o.registry, "Registry"], [o.marketplace, "Marketplace"]] as const)
+    if (!(await o.client.getCode({ address: a }))) r.errors.push(`${n} adresinde kontrat yok: ${a}`);
+  if (r.errors.length) return r;
+  const m = (fn: "usdc" | "registry" | "platform" | "rewardPool" | "paused") => o.client.readContract({ address: o.marketplace, abi: checkAbi, functionName: fn });
+  const wiring = await Promise.all([m("usdc"), m("registry"), m("platform"), m("rewardPool"), m("paused")]).catch(() => undefined);
+  if (!wiring) { r.errors.push(`Marketplace adresi StrategyMarketplace değil: ${o.marketplace}`); return r; }
+  const [usdc, registry, platform, rewardPool, paused] = wiring;
+  const expectedUsdc = o.target.usdc ?? o.usdc;
+  if (expectedUsdc && !same(usdc as string, expectedUsdc)) r.errors.push(`Marketplace USDC adresi ${usdc}; beklenen ${expectedUsdc}.`);
+  if (!same(registry as string, o.registry)) r.errors.push(`Marketplace başka bir registry'ye bağlı: ${registry}.`);
+  if (o.platform && !same(platform as string, o.platform)) r.errors.push(`Platform adresi ${platform}; beklenen ${o.platform}.`);
+  if (o.rewardPool && !same(rewardPool as string, o.rewardPool)) r.errors.push(`Reward pool adresi ${rewardPool}; beklenen ${o.rewardPool}.`);
+  if (paused) r.warnings.push("Marketplace duraklatılmış (paused); satın alma çalışmaz.");
+  await checkUsdc(o.client, usdc as Address, r);
+  await o.client.readContract({ address: o.registry, abi: checkAbi, functionName: "nextId" }).catch(() => r.errors.push("Registry nextId okunamadı; adres StrategyRegistry değil."));
+  if (o.admin) for (const [a, n] of [[o.registry, "Registry"], [o.marketplace, "Marketplace"]] as const)
+    if (!(await o.client.readContract({ address: a, abi: checkAbi, functionName: "hasRole", args: [zeroHash, o.admin] }))) r.errors.push(`${n} admin rolü ${o.admin} adresinde değil.`);
+  if (o.deployBlock !== undefined) {
+    // The recovery scan starts at REGISTRY_DEPLOY_BLOCK: the registry must exist there and not one block earlier.
+    try {
+      const at = await o.client.getCode({ address: o.registry, blockNumber: o.deployBlock });
+      const before = o.deployBlock > 0n ? await o.client.getCode({ address: o.registry, blockNumber: o.deployBlock - 1n }) : undefined;
+      // Too late misses StrategyCreated events (error); too early only lengthens the scan (warning).
+      if (before) r.errors.push(`Registry ${o.deployBlock - 1n} bloğunda zaten var: REGISTRY_DEPLOY_BLOCK gerçek deploy bloğundan sonra, bu yüzden önceki yayınlar kurtarma taramasında görünmez.`);
+      else if (!at) r.warnings.push(`Registry ${o.deployBlock} bloğunda henüz yok: REGISTRY_DEPLOY_BLOCK gerçek deploy bloğundan önce. Güvenli, ama tarama gereksiz uzar.`);
+    } catch { r.warnings.push("RPC geçmiş blok durumunu vermedi; REGISTRY_DEPLOY_BLOCK doğrulanamadı."); }
+  }
+  return r;
+}
+
+// Sends transactions. Callers must run preflight first and stop on any error.
+export async function deployPair(o: { client: PublicClient; wallet: WalletClient; target: Target; registry: Artifact; marketplace: Artifact; usdc: Address; platform: Address; rewardPool: Address; log?: (s: string) => void }): Promise<Deployment> {
+  const account = o.wallet.account!;
+  async function send(a: Artifact, args: unknown[], name: string) {
+    const hash = await o.wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args, account, chain: o.wallet.chain ?? null });
+    o.log?.(`${name} gönderildi: ${hash}`);
+    const receipt = await o.client.waitForTransactionReceipt({ hash, confirmations: o.target.confirmations });
+    if (receipt.status !== "success" || !receipt.contractAddress) throw new Error(`${name} deploy başarısız: ${hash}`);
+    o.log?.(`${name}: ${receipt.contractAddress} (blok ${receipt.blockNumber})`);
+    return { address: receipt.contractAddress, hash, block: receipt.blockNumber };
+  }
+  const reg = await send(o.registry, [account.address], "StrategyRegistry");
+  const market = await send(o.marketplace, [o.usdc, reg.address, o.platform, o.rewardPool, account.address], "StrategyMarketplace");
+  return {
+    network: o.target.network, chainId: o.target.chainId, deployer: account.address, usdc: o.usdc, platform: o.platform, rewardPool: o.rewardPool,
+    registry: reg.address, marketplace: market.address, registryDeployBlock: reg.block.toString(), registryTx: reg.hash, marketplaceTx: market.hash, deployedAt: new Date().toISOString(),
+  };
+}
+
+export function envLines(d: Deployment) {
+  return [`NEXT_PUBLIC_REGISTRY_ADDRESS=${d.registry}`, `NEXT_PUBLIC_MARKETPLACE_ADDRESS=${d.marketplace}`, `REGISTRY_DEPLOY_BLOCK=${d.registryDeployBlock}`];
+}

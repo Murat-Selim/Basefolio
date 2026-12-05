@@ -1,0 +1,33 @@
+# Proje notları
+
+## Güncel durum — 2026-10-31
+- Yerel uygulama build'i başladı: Next.js, shadcn/ui, API, validator ve kontrat kaynakları oluşturuldu.
+- Kullanıcı kararı: PostgreSQL gerekmiyor; SQLite kullanılacak. Foundry yerine Hardhat 3'e geçildi.
+- Harici deployment, gerçek testnet ödeme ve canlı AI çağrısı yapılmadı.
+- Kullanıcının `const` isteği `const.md` olarak yorumlandı.
+
+## Arayüz referansı
+- Kullanıcı görseli: `C:/Users/murat/Downloads/Screenshot_1.png`.
+- Görsel mevcut mesajda incelendi; proje içine kopyalanmadı. Farklı makinede dosyanın yeniden sağlanması gerekebilir.
+- Koyu sayfa zemini, biraz daha açık kartlar, ince sınırlar, yuvarlatılmış köşeler ve güçlü mavi CTA'lar.
+- Üst menü: Discover, Build & Publish, My Portfolio, Creator Dashboard, My Purchases; sağda cüzdan/ağ durumu.
+- Kullanıcı tercihi: yeni katmanlı marka logosu ile sayfalara özel menü ikonları birlikte korunur; aktif sekme mavi yüzeyle belirtilir. Marka sembolü navbar ve favicon'da ortak kullanılır. Dekoratif v1/vN etiketleri gösterilmez; sürüm seçimi ayrıntı penceresinde korunur.
+- Discover: başlık, kısa açıklama, risk/sıralama filtreleri, sonuç sayısı ve masaüstünde üç sütunlu strateji kartları.
+- Kart: strateji adı, creator, risk rozeti, public preview, net getiri, max drawdown, kopyalama sayısı ve USDC fiyatlı Copy CTA.
+- Mobilde kartlar tek sütuna ve menü erişilebilir kompakt navigasyona uyarlanmalı.
+- Görsel yerleşim ve stil referansıdır: ekran görüntüsündeki kesin ağırlıklar ücretli erişimden önce gösterilmemeli; örnek getiri ve kopyalama sayıları demo olarak etiketlenmeli.
+- “Doğrulanmış geçmiş” rozeti yalnızca doğrulama kanıtı varsa gösterilmeli. Windows filigranı tasarıma dahil edilmemeli.
+- shadcn/ui bileşenleri tasarım aşamasında kullanılacak. Skill, `npx skills add shadcn/ui` ile 2026-10-31 tarihinde proje kapsamına kuruldu ve `.agents/skills/shadcn/SKILL.md` okundu. Komut ayrıca `migrate-radix-to-base` skill'ini kurdu; kaynak bilgileri `skills-lock.json` içinde.
+
+## Build öncesi çözülecekler
+- Arayüz aşamasında `.agents/skills/shadcn/SKILL.md` ve ilgili bileşen kurallarını uygula; bileşen eklemeden önce proje bağlamını ve CLI üzerinden belgelerini kontrol et.
+- Node 24 ve npm kullanılıyor; SQLite Node içinde, Hardhat proje bağımlılığıdır. Ayrı DB servisi gerekmez.
+- Circle'ın resmi adres listesinde Base Sepolia USDC doğrulandı; deployment sırasında decimals ve ağ kontrolü var.
+- Kesin allocation ve kurallar backend'de korunuyor. Seed performansı örnek olarak etiketli; doğrulanmış performans/reputation yokken risk-adjusted sıralama kapalı.
+- Kontrat adresleri, iki test cüzdanı, test ETH/USDC ve gerçek AI adapter'ı henüz yapılandırılmadı.
+- Paper portföy değerlemesi simüle fiyatla çalışıyor (2026-12-05). Açık soru: gerçek tokenized stock fiyatları için hangi ihraççı/oracle kaynağı kullanılacak (PRICE-01)?
+- Demo simülasyon saati demo veritabanında tüm demo hesaplar için ortaktır; testnet modunda kapalıdır.
+- SEC-01 çözüldü (2026-12-05): creator içeriği kaybolan sürümü `retireVersion` ile kalıcı olarak satıştan kaldırabilir. Kalan risk: creator bunu yapmazsa veya kasıtlı olarak içeriksiz sürüm yayımlarsa sürüm kontrattan satın alınabilir; offchain içerik garantisi kontratla tam sağlanamaz.
+- Deploy hazırlığı (DEPLOY-01, 2026-12-05) yerel Hardhat'te prova edildi. Gerçek deploy için kullanıcıdan gerekenler: yalnızca test için ayrılmış deployer cüzdanı (Base Sepolia test ETH'li), birbirinden farklı platform ve reward pool adresleri, E2E için iki ayrı test cüzdanı ve Circle faucet'ten test USDC. Deploy komutunu kullanıcı açık onayla çalıştırmalı.
+- 2026-12-05: Base Sepolia deploy yapıldı (adresler const.md). Reward pool şu an deployer cüzdanı; %5 paylar deploy ETH'si ile aynı cüzdanda görünür. Gizli değerler yalnızca `.env.local`'de tutulmalı; `.env.example` şablondur ve paylaşılır.
+- Açık karar (UPG-01): `next build` Next.js 16.4.3 için güvenlik açığı uyarısı veriyor; yükseltme zamanlaması kullanıcıya bağlı.

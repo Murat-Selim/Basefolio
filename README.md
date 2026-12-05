@@ -1,0 +1,114 @@
+# Basefolio
+
+AI destekli strateji marketplace MVP'si. Next.js + shadcn/ui, SQLite, Hardhat 3, Solidity ve wagmi/viem. Hisseler paper varlıklardır; otomatik trade yapılmaz.
+
+## Yerel çalıştırma
+
+Node.js **24+** ve npm gerekir. PostgreSQL, Docker veya Foundry gerekmez.
+
+```powershell
+npm ci
+npm run dev
+```
+
+Uygulama: http://127.0.0.1:3000. Development varsayılanı `demo` modudur. Production varsayılanı `testnet` modudur. Yerel production önizlemesi için `.env.example` dosyasını `.env.local` olarak kopyalayıp `APP_MODE=demo` ayarla:
+
+```powershell
+Copy-Item .env.example .env.local
+npm run build
+npm start
+```
+
+`.env.local` ve `.data/` Git dışında tutulur. SQLite dosyaları Node tarafından oluşturulur: `.data/demo.sqlite` ve `.data/testnet.sqlite`. Eski yerel `demo.json`, varsa ilk SQLite açılışında korunarak içe alınır. `DATA_DIR` özel ve kalıcı bir disk dizini olmalı; demo/testnet veritabanlarını public klasörüne koyma. MVP tek Node instance içindir; ephemeral/serverless disk üzerinde kullanma.
+
+Reverse proxy arkasında `APP_ORIGIN` değerini ziyaretçinin gördüğü tam origin'e ayarla (ör. `https://app.example.com`). API, POST isteklerinde bu origin'i kontrol eder; HTTPS oturum cookie'si Secure olur.
+
+## Demo akışı
+
+1. **Connect wallet → Demo Creator** ile gir.
+2. **Build & Publish** ekranında taslak üret veya ağırlıkları manuel düzenle. Risk kuralları toplamı ve limitleri doğrular.
+3. 0.50 USDC demo fiyatıyla v1 yayımla.
+4. Hesap menüsünden **Demo Copier** hesabına geç.
+5. Discover'da stratejiyi bul; ayrıntılarda **Demo copy** onayını ver. Gerçek ödeme yapılmaz.
+6. Risk profili ve limitlerini seç, **Riskime göre uyarla** ile dağılımı incele.
+7. Açık onay butonuyla paper portföy oluştur. **My Portfolio** ekranında simüle değer, getiri, max drawdown ve hedef/güncel ağırlıkları görüntüle.
+8. Demo modunda **Demo: 30 gün ilerlet** ile simülasyon saatini ileri al. Sapma 5 puanı geçince rebalance önerisini incele ve açık onayla uygula.
+8. Creator hesabına geç; dashboard'da 0.425 USDC demo creator gelirini gör. Kuralları değiştirerek yeni sürüm yayımla; önceki satın alma v1'e bağlı kalır.
+
+Altı seed stratejinin getirileri ve eğrileri **örnektir**. Bunlar doğrulanmış getiri veya reputation score olarak kullanılmaz. Gerçek kopyalama sayacı demo modunda yalnızca demo işlemlerini sayar. Risk-adjusted sıralama doğrulanmış geçmiş sağlanana kadar kapalıdır.
+
+## Kontroller
+
+```powershell
+npm run test:app
+npm run contracts:compile
+npm run test:contracts
+npm run typecheck
+npm run build
+```
+
+`npm test` uygulama testlerini ve Hardhat kontrat testlerini sırayla çalıştırır. `npm run contracts:node` yerel Hardhat RPC açar. Kontrat testleri test-only MockUSDC kullanır; Hardhat compiler'ı ilk çalışmada indirebilir. Node 24'ün bazı sürümleri SQLite için experimental uyarısı gösterebilir.
+
+Kontrat testleri atomic transfer/erişim, %85/%10/%5 split, yuvarlama, ikinci ödeme, yanlış sürüm, fiyat değişimi, yetki, pause, decimals ve reentrancy davranışını kontrol eder. API testleri public/paid alan ayrımını, hesap izolasyonunu ve açık kullanıcı onayını doğrular.
+
+## Base Sepolia yapılandırması
+
+Yerel demo tamamdır; **gerçek iki cüzdanlı testnet kabulü henüz yapılmadı**. Önce yalnızca test için ayrılmış cüzdan ve test fonları hazırla. Mainnet desteklenmez.
+
+- Ağ: Base Sepolia, chain ID `84532`.
+- Resmi Circle USDC: `0x036CbD53842c5426634e7929541eC2318f3dCF7e`.
+- [Circle adres listesi](https://developers.circle.com/stablecoins/usdc-contract-addresses), [Circle testnet faucet](https://faucet.circle.com/), [Base ağ bilgileri](https://docs.base.org/base-chain/quickstart/connecting-to-base).
+
+Deploy üç adımdır. Ön kontrol ve doğrulama yalnızca okur, işlem göndermez.
+
+1. `.env.local` içinde `DEPLOYER_PRIVATE_KEY`, `PLATFORM_ADDRESS`, `REWARD_POOL_ADDRESS` ve gerekirse `BASE_SEPOLIA_RPC_URL` ayarla. Yalnızca bu iş için ayrılmış bir test cüzdanı kullan; private key'i hiçbir zaman `NEXT_PUBLIC_` ön ekiyle yazma. Platform ve reward pool adresleri farklı olmalı.
+2. Ön kontrol: ağın 84532 olduğunu, resmi USDC adresinde 6 decimals'lı `USDC` kontratı bulunduğunu, alıcı adreslerini ve deployer'ın iki deploy için yeterli test ETH'si olduğunu (tahmini maliyetin 2 katı) kontrol eder.
+
+```powershell
+npm run contracts:preflight
+```
+
+3. Deploy test ETH harcar ve açık onay değişkeni olmadan çalışmaz. Script önce ön kontrolü tekrarlar, hata varsa işlem göndermez. StrategyRegistry ve StrategyMarketplace deploy edilir, iki blok onayı beklenir, bağlantılar (USDC, registry, platform, reward pool, admin rolü, deploy bloğu) doğrulanır ve kayıt `deployments/base-sepolia.json` dosyasına yazılır. Bu dosya varsa script yeniden deploy etmez; önce dosyayı taşı.
+
+```powershell
+$env:CONFIRM_TESTNET_DEPLOY="yes"; npm run contracts:deploy
+```
+
+Script'in yazdırdığı `NEXT_PUBLIC_REGISTRY_ADDRESS`, `NEXT_PUBLIC_MARKETPLACE_ADDRESS` ve `REGISTRY_DEPLOY_BLOCK` satırlarını `.env.local` dosyasına ekle, `APP_MODE=testnet` yap, ardından uygulamanın kullanacağı yapılandırmayı doğrula ve production için yeniden build al:
+
+```powershell
+npm run contracts:check
+```
+
+`contracts:check`, registry deploy bloğunun gerçek bloktan sonra olmadığını da kontrol eder; geç bir değer yarım kalan yayınların kurtarma taramasında görünmemesine yol açar.
+
+**Yerel prova:** `npm run contracts:node` açıkken `DEPLOY_NETWORK=local` ile aynı üç komut Hardhat düğümünde çalışır. Yerelde test amaçlı bir MockUSDC deploy edilir ve kayıt `deployments/local.json` dosyasına yazılır (git dışında). `contracts:check` için yerelde `CHECK_USDC_ADDRESS` ile MockUSDC adresini ver.
+
+Creator EOA cüzdanıyla giriş yapıp registry/sürüm işlemlerini onaylar. Copier ayrı EOA ile USDC allowance ve purchase işlemini onaylar. Ödeme sırasında beklenen fiyat korunur. Backend, marketplace adresinden gelen başarılı `CopyPurchased` event'ini, cüzdan/strateji/sürüm eşleşmesini ve iki blok onayını doğrular. Ücretli ayrıntı erişiminde `hasAccess` yeniden okunur.
+
+Ödeme zincirde tamamlanıp API isteği başarısız olursa işlem hash'i tarayıcıda korunur. Ayrıntı penceresindeki hash alanıyla yeniden ödeme yapmadan erişimi senkronize edebilirsin. Creator yayını birden fazla zincir işlemi içerir; yarıda kalan yayınlar Creator Dashboard'daki kurtarma panelinden tamamlanır.
+
+## AI adapter
+
+`AI_ENDPOINT` boşsa arayüz açıkça demo taslak üreticisini gösterir. Demo üreticisi risk/limit alanlarını kullanır; doğal dildeki tüm kısıtları anladığı iddia edilmez. Satın alma sonrası kişiselleştirme deterministik policy kurallarıyla yapılır.
+
+Gerçek sağlayıcı bağlamak için sunucunda aşağıdaki HTTP sözleşmesini uygulayan bir LLM adapter'ı kullan. `AI_API_KEY` varsa Bearer header ile gönderilir. Sağlayıcı anahtarı tarayıcıya iletilmez; hiçbir harici AI çağrısı bu geliştirme sırasında yapılmadı.
+
+```json
+// POST AI_ENDPOINT request
+{"prompt":"...","policy":{"risk":"Balanced","minUsdc":3000,"maxAsset":4000},"allowedTokens":["USDC","NVDAc","AAPLc","MSFTc"],"units":"basis points, sum 10000"}
+// expected JSON response
+{"allocation":[{"token":"USDC","bps":5500},{"token":"NVDAc","bps":2500},{"token":"MSFTc","bps":2000}],"explanation":"..."}
+```
+
+Yanıt Zod ve deterministik validator ile doğrulanır; hatalı öneri yayımlanamaz. Adapter timeout'u 20 saniyedir. Prompt/strateji verilerinin hangi sağlayıcıya gittiğini kullanım öncesi değerlendir.
+
+## Bilinen sınırlar
+
+- Kontratlar Base Sepolia'ya deploy edildi (`deployments/base-sepolia.json`); cüzdan eklentisiyle imza ve iki cüzdanlı USDC E2E henüz yapılmadı.
+- Canlı LLM sağlayıcısı bağlı değil; adapter sözleşmesi hazır.
+- Yarım kalan yayınlar Creator Dashboard'daki **Yarım kalan yayınlar** panelinden tamamlanır. Zincirde yalnızca hash olduğu için içerik, tarayıcıda saklanan taslaktan veya aynı doldurulmuş Build formundan gelir. İçeriği kaybolan zincir sürümleri Basefolio'da listelenmez; creator bunları panelden `retireVersion` ile kalıcı olarak satıştan kaldırabilir. Kaldırılmadıkça kontrattan doğrudan satın alınabilirler.
+- Paper değerleme deterministik **simüle fiyat beslemesi** kullanır (`src/lib/paper.ts`); gerçek piyasa fiyatı, canlı getiri veya likidite değildir. Rebalance paper işlemidir; gas/DEX ücreti modellenmez. Demo simülasyon saati demo veritabanında ortaktır.
+- Strategy Detail şu an Discover içindeki erişilebilir dialog'dur; bağımsız paylaşılabilir ayrıntı rotası yoktur.
+- SQLite snapshot repository MVP içindir; tablo bazlı sorgular ve çok instance ölçekleme henüz yoktur.
+- Bu bir mainnet/gerçek para lansmanı değildir. Gerçek tokenized stock entegrasyonu, doğrulanmış performans ve uyum incelemesi ayrı kapsamdır.
