@@ -10,9 +10,13 @@ export const DAY_MS = 86400000;
 export const REBALANCE_THRESHOLD_BPS = 500; // 5 points, as in the strategy rules
 export const MAX_SERIES_POINTS = 365;
 const UNIT = 1000000n; // token units and USDC both use 6 decimals here
-const BASE: Record<Token, bigint> = { USDC: 1000000n, NVDAc: 150000000n, AAPLc: 200000000n, MSFTc: 400000000n };
-const VOL: Record<Token, number> = { USDC: 0, NVDAc: 320, AAPLc: 180, MSFTc: 160 }; // max daily move, bps
-const DRIFT: Record<Token, number> = { USDC: 0, NVDAc: 4, AAPLc: 2, MSFTc: 2 };
+// Starting levels are arbitrary simulation seeds, not market prices. NVDAc/AAPLc/MSFTc are unchanged so existing paper history keeps its values.
+const BASE: Record<Token, bigint> = {
+  USDC: 1000000n, NVDAc: 150000000n, AAPLc: 200000000n, MSFTc: 400000000n, METAc: 500000000n, GOOGLc: 170000000n,
+  AMZNc: 190000000n, TSLAc: 250000000n, MSTRc: 300000000n, SNDKc: 60000000n, SPCXc: 100000000n,
+};
+const VOL: Record<Token, number> = { USDC: 0, NVDAc: 320, AAPLc: 180, MSFTc: 160, METAc: 240, GOOGLc: 200, AMZNc: 210, TSLAc: 400, MSTRc: 480, SNDKc: 380, SPCXc: 300 }; // max daily move, bps
+const DRIFT: Record<Token, number> = { USDC: 0, NVDAc: 4, AAPLc: 2, MSFTc: 2, METAc: 3, GOOGLc: 2, AMZNc: 2, TSLAc: 3, MSTRc: 3, SNDKc: 3, SPCXc: 3 };
 
 export interface Holding { token: Token; units: string }
 export interface PaperEvent { day: number; kind: "open" | "rebalance"; holdings: Holding[]; value: string }

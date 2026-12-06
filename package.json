@@ -18,7 +18,8 @@
     "contracts:node": "hardhat node --hostname 127.0.0.1",
     "contracts:deploy": "node --env-file-if-exists=.env.local node_modules/hardhat/dist/src/cli.js run scripts/deploy.ts",
     "contracts:preflight": "node --env-file-if-exists=.env.local node_modules/hardhat/dist/src/cli.js run scripts/preflight.ts",
-    "contracts:check": "node --env-file-if-exists=.env.local node_modules/hardhat/dist/src/cli.js run scripts/check-deployment.ts"
+    "contracts:check": "node --env-file-if-exists=.env.local node_modules/hardhat/dist/src/cli.js run scripts/check-deployment.ts",
+    "e2e:verify": "node --env-file-if-exists=.env.local node_modules/hardhat/dist/src/cli.js run scripts/e2e-verify.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.0",

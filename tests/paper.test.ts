@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Portfolio } from "../src/lib/domain";
+import { TOKENS, validateAllocation, DEFAULT_POLICY, type Portfolio } from "../src/lib/domain";
+import { STOCKS } from "../src/lib/assets";
 import { PAPER_EPOCH, DAY_MS, REBALANCE_THRESHOLD_BPS, buyHoldings, holdingsValue, priceAt, rebalance, valuate } from "../src/lib/paper";
 
 const allocation = [{ token: "USDC" as const, bps: 3000 }, { token: "NVDAc" as const, bps: 3000 }, { token: "AAPLc" as const, bps: 2500 }, { token: "MSFTc" as const, bps: 1500 }];
@@ -48,4 +49,15 @@ test("valuation tracks return, drawdown and drift; rebalance needs the threshold
   assert.throws(() => rebalance(p, day - 1));
   // Untouched portfolio history is still valued with its original holdings.
   assert.equal(valuate(p, day + 30).startDay, 10);
+});
+
+test("every Base tokenized stock is an allowed token with a simulated price", () => {
+  assert.deepEqual(STOCKS.map(s => s.token).sort(), TOKENS.filter(t => t !== "USDC").sort());
+  assert.equal(new Set(STOCKS.map(s => s.baseMainnet.toLowerCase())).size, STOCKS.length);
+  for (const s of STOCKS) { assert.match(s.baseMainnet, /^0x[bB]2[0-9a-fA-F]{38}$/); assert.ok(priceAt(s.token, 500) > 0n); }
+  // Many-stock allocations validate and conserve value.
+  const wide = [{ token: "USDC" as const, bps: 3000 }, ...STOCKS.map(s => ({ token: s.token, bps: 700 }))];
+  assert.deepEqual(validateAllocation(wide, DEFAULT_POLICY), []);
+  assert.equal(holdingsValue(buyHoldings(wide, 1234567891n, 90), 90), 1234567891n);
+  assert.ok(validateAllocation([{ token: "USDC", bps: 5000 }, { token: "XYZc", bps: 5000 }], DEFAULT_POLICY).length > 0);
 });

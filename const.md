@@ -18,6 +18,7 @@ Kaynak: `basefolio_mvp_build_spec.md`. Bu dosya uygulama kodu veya ortam yapıla
 | Reward Pool | %5 |
 
 - USDC hesapları integer base units ile yapılır. Base Sepolia (84532) resmi Circle USDC adresi: `0x036CbD53842c5426634e7929541eC2318f3dCF7e`; kontrat kurulumu 6 decimals şartını kontrol eder.
+- İzinli varlıklar (2026-12-06): USDC + Coinbase'in Base tokenized stock listesi (base.org/stocks): NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Base mainnet B20 adresleri `src/lib/assets.ts` içinde, onchain doğrulandı (8 decimals). Testnet karşılığı yok; paper fiyatları simüle. Yeni token yalnızca listenin sonuna eklenir.
 - Örnek fiyatlar: 0.01–5 USDC; bu aralık belgede örnektir, henüz zorunlu kontrat limiti değildir.
 - Referans demo: 0.50 USDC → 0.425 creator / 0.05 platform / 0.025 reward pool.
 - Gas ve DEX masrafları copy fee'den ayrıdır.

@@ -1,4 +1,4 @@
-import { encodeDeployData, erc20Abi, getAddress, isAddress, parseAbi, zeroAddress, zeroHash, type Abi, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
+import { encodeDeployData, erc20Abi, getAddress, parseEventLogs, isAddress, parseAbi, zeroAddress, zeroHash, type Abi, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
 import { USDC } from "../src/lib/chain";
 
 // Shared by the deploy/preflight/check scripts and tests/deploy.test.ts.
@@ -130,4 +130,35 @@ export async function deployPair(o: { client: PublicClient; wallet: WalletClient
 
 export function envLines(d: Deployment) {
   return [`NEXT_PUBLIC_REGISTRY_ADDRESS=${d.registry}`, `NEXT_PUBLIC_MARKETPLACE_ADDRESS=${d.marketplace}`, `REGISTRY_DEPLOY_BLOCK=${d.registryDeployBlock}`];
+}
+
+const purchaseAbi = parseAbi([
+  "event CopyPurchased(address indexed buyer, uint256 indexed strategyId, uint256 indexed version, uint256 price, uint256 creatorShare, uint256 platformShare, uint256 rewardShare)",
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+  "function hasAccess(address buyer, uint256 id, uint256 version) view returns (bool)",
+  "function getStrategy(uint256 id) view returns ((address creator, uint256 price, uint256 latestVersion, bytes32 metadataHash))",
+]);
+// Read-only E2E evidence for one purchase tx: event, the three USDC transfers, the 85/10/5 split and onchain access.
+export async function verifyPurchase(o: { client: PublicClient; registry: Address; marketplace: Address; usdc: Address; platform: Address; rewardPool: Address; tx: Hex; expectedPrice?: bigint }) {
+  const r: Report & { purchase?: { buyer: Address; creator: Address; strategyId: bigint; version: bigint; price: bigint; creatorShare: bigint; platformShare: bigint; rewardShare: bigint; block: bigint } } = { errors: [], warnings: [] };
+  const receipt = await o.client.getTransactionReceipt({ hash: o.tx });
+  if (receipt.status !== "success") { r.errors.push("İşlem başarısız (reverted)."); return r; }
+  if (!same(receipt.to ?? undefined, o.marketplace)) { r.errors.push(`İşlem Marketplace'e gönderilmemiş: ${receipt.to}`); return r; }
+  const events = parseEventLogs({ abi: purchaseAbi, logs: receipt.logs, eventName: "CopyPurchased" }).filter(l => same(l.address, o.marketplace));
+  if (events.length !== 1) { r.errors.push(`Beklenen 1 CopyPurchased event'i, bulunan ${events.length}.`); return r; }
+  const e = events[0].args;
+  const s = await o.client.readContract({ address: o.registry, abi: purchaseAbi, functionName: "getStrategy", args: [e.strategyId] });
+  const transfers = parseEventLogs({ abi: purchaseAbi, logs: receipt.logs, eventName: "Transfer" }).filter(l => same(l.address, o.usdc)).map(l => l.args);
+  const paid = (to: Address) => transfers.filter(t => same(t.from, e.buyer) && same(t.to, to)).reduce((a, t) => a + t.value, 0n);
+  if (o.expectedPrice !== undefined && e.price !== o.expectedPrice) r.errors.push(`Fiyat ${e.price}; beklenen ${o.expectedPrice}.`);
+  if (e.creatorShare + e.platformShare + e.rewardShare !== e.price) r.errors.push("Paylar toplamı fiyata eşit değil.");
+  if (e.platformShare !== (e.price * 1000n) / 10000n || e.rewardShare !== (e.price * 500n) / 10000n) r.errors.push("Paylar %85/%10/%5 kuralına uymuyor.");
+  if (transfers.length !== 3) r.errors.push(`Beklenen 3 USDC transferi, bulunan ${transfers.length}.`);
+  if (same(e.buyer, s.creator)) r.errors.push("Alıcı ve creator aynı cüzdan; E2E iki ayrı cüzdan ister.");
+  const legs: [Address, bigint, string][] = [[s.creator, e.creatorShare, "creator"], [o.platform, e.platformShare, "platform"], [o.rewardPool, e.rewardShare, "reward pool"]];
+  for (const [to, amount, name] of legs) if (paid(to) !== amount) r.errors.push(`${name} adresine giden USDC ${paid(to)}; event'te ${amount}.`);
+  if (!(await o.client.readContract({ address: o.marketplace, abi: purchaseAbi, functionName: "hasAccess", args: [e.buyer, e.strategyId, e.version] }))) r.errors.push("Alıcının zincirde erişimi yok.");
+  if (s.latestVersion > e.version && await o.client.readContract({ address: o.marketplace, abi: purchaseAbi, functionName: "hasAccess", args: [e.buyer, e.strategyId, e.version + 1n] })) r.warnings.push("Alıcının sonraki sürüme de erişimi var (ayrıca satın almış olabilir).");
+  r.purchase = { buyer: e.buyer, creator: s.creator, strategyId: e.strategyId, version: e.version, price: e.price, creatorShare: e.creatorShare, platformShare: e.platformShare, rewardShare: e.rewardShare, block: receipt.blockNumber };
+  return r;
 }

@@ -99,6 +99,7 @@ import {
 import { USDC, registryAbi, marketplaceAbi } from "@/lib/chain";
 import { metadataHash, versionHash } from "@/lib/hash";
 import { dayDate, type Valuation } from "@/lib/paper";
+import { STOCKS, tokenName } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 import { createPublicClient, http, decodeEventLog } from "viem";
 import { baseSepolia } from "viem/chains";
@@ -144,6 +145,13 @@ const tokenClasses: Record<string, string> = {
   NVDAc: "token-nvda",
   AAPLc: "token-aapl",
   MSFTc: "token-msft",
+  METAc: "token-meta",
+  GOOGLc: "token-googl",
+  AMZNc: "token-amzn",
+  TSLAc: "token-tsla",
+  MSTRc: "token-mstr",
+  SNDKc: "token-sndk",
+  SPCXc: "token-spcx",
 };
 function Sparkline({
   series,
@@ -204,6 +212,7 @@ function AllocationView({ allocation }: { allocation: Allocation }) {
               className={cn("size-2 rounded-full", tokenClasses[x.token])}
             />
             {x.token}
+            <span className="text-muted-foreground">{tokenName(x.token)}</span>
           </span>
           <span className="font-mono">{x.bps / 100}%</span>
         </div>
@@ -1503,9 +1512,51 @@ export function Workspace({ page }: { page: string }) {
                         }
                       />
                       <span className="text-muted-foreground">%</span>
+                      {a.token !== "USDC" && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`${a.token} varlığını çıkar`}
+                          onClick={() =>
+                            setDraft(draft.filter((_, j) => j !== i))
+                          }
+                        >
+                          Çıkar
+                        </Button>
+                      )}
                     </Field>
                   ))}
                 </FieldGroup>
+                {STOCKS.some((s) => !draft.some((a) => a.token === s.token)) && (
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="add-stock" className="flex-1">
+                      Hisse ekle
+                    </FieldLabel>
+                    <NativeSelect
+                      id="add-stock"
+                      value=""
+                      onChange={(e) => {
+                        const token = e.target.value as Allocation[number]["token"];
+                        if (token) setDraft([...draft, { token, bps: 0 }]);
+                      }}
+                    >
+                      <NativeSelectOption value="">Seç…</NativeSelectOption>
+                      {STOCKS.filter(
+                        (s) => !draft.some((a) => a.token === s.token),
+                      ).map((s) => (
+                        <NativeSelectOption key={s.token} value={s.token}>
+                          {s.token} · {s.name}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Hisseler, Coinbase&apos;in Base üzerinde ihraç ettiği
+                  tokenized stock listesinden gelir. Basefolio bunlarla işlem
+                  yapmaz; paper portföyler simüle fiyat kullanır.
+                </p>
                 <AllocationView allocation={draft} />
                 <p
                   className={cn(

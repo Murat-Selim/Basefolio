@@ -9,6 +9,7 @@ import { createPublicClient, createWalletClient, custom, type Abi, type Address,
 import { mnemonicToAccount } from "viem/accounts";
 import { GET, POST } from "../src/app/api/[...path]/route";
 import { metadataHash, versionHash } from "../src/lib/hash";
+import { verifyPurchase } from "../scripts/deploy-lib";
 
 // Testnet-mode API against an in-process Hardhat chain with MockUSDC. This is not a Base Sepolia run.
 test("testnet mode: publish recovery, version gaps, price sync and paid access via a local chain", async () => {
@@ -117,6 +118,12 @@ test("testnet mode: publish recovery, version gaps, price sync and paid access v
     assert.equal((await call(`strategies/${id}/details?version=3`, undefined, bc)).status, 403);
     assert.equal((await call(`strategies/${id}/purchase`, { version: 1, txHash: tx }, bc)).status, 409);
     assert.equal((await call("creator/revenue", undefined, cc)).json.revenue, "637500");
+    // The read-only E2E verifier (npm run e2e:verify) agrees with the API on this purchase.
+    const evidence = await verifyPurchase({ client: client as never, registry, marketplace: market, usdc, platform, rewardPool: reward, tx, expectedPrice: 750000n });
+    assert.deepEqual(evidence.errors, []);
+    assert.deepEqual([evidence.purchase!.creatorShare, evidence.purchase!.platformShare, evidence.purchase!.rewardShare], [637500n, 75000n, 37500n]);
+    assert.equal((await verifyPurchase({ client: client as never, registry, marketplace: market, usdc, platform: reward, rewardPool: platform, tx })).errors.length, 2, "swapped recipients are caught");
+    assert.equal((await verifyPurchase({ client: client as never, registry, marketplace: market, usdc, platform, rewardPool: reward, tx, expectedPrice: 500000n })).errors.length, 1);
   } finally {
     delete (globalThis as { basefolioChainClient?: unknown }).basefolioChainClient;
     await connection.close();

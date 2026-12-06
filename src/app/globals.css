@@ -53,5 +53,6 @@ button:disabled { cursor: not-allowed; }
 .sparkline { width: 100%; height: 64px; }
 .allocation-bar { display: flex; height: 10px; border-radius: 8px; overflow: hidden; }
 .token-usdc { background: #2775ca; } .token-nvda { background: #92ca4f; } .token-aapl { background: #a4b1c6; } .token-msft { background: #a48cfa; }
+.token-meta { background: #4f8cf7; } .token-googl { background: #f2b33d; } .token-amzn { background: #f08a4b; } .token-tsla { background: #e35d6a; } .token-mstr { background: #f7931a; } .token-sndk { background: #3fb6b2; } .token-spcx { background: #c9d1d9; }
 @media (max-width: 700px) { .page-shell { padding: 28px 20px 48px; } .nav-link { padding: 10px 11px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }

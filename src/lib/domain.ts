@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { PaperEvent } from "./paper";
 
-export const TOKENS = ["USDC", "NVDAc", "AAPLc", "MSFTc"] as const;
+// USDC plus the Coinbase tokenized stocks listed on Base (see src/lib/assets.ts). Order is stable; new tokens append.
+export const TOKENS = ["USDC", "NVDAc", "AAPLc", "MSFTc", "METAc", "GOOGLc", "AMZNc", "TSLAc", "MSTRc", "SNDKc", "SPCXc"] as const;
 export const riskSchema = z.enum(["Conservative", "Balanced", "Growth"]);
 export type Risk = z.infer<typeof riskSchema>;
-export const allocationSchema = z.array(z.object({ token: z.enum(TOKENS), bps: z.number().int().min(0).max(10000) })).min(1).max(4);
+export const allocationSchema = z.array(z.object({ token: z.enum(TOKENS), bps: z.number().int().min(0).max(10000) })).min(1).max(TOKENS.length);
 export type Allocation = z.infer<typeof allocationSchema>;
 export const policySchema = z.object({ risk: riskSchema, minUsdc: z.number().int().min(0).max(10000), maxAsset: z.number().int().min(1).max(10000) });
 export type Policy = z.infer<typeof policySchema>;

@@ -96,12 +96,16 @@ Gerçek sağlayıcı bağlamak için sunucunda aşağıdaki HTTP sözleşmesini 
 
 ```json
 // POST AI_ENDPOINT request
-{"prompt":"...","policy":{"risk":"Balanced","minUsdc":3000,"maxAsset":4000},"allowedTokens":["USDC","NVDAc","AAPLc","MSFTc"],"units":"basis points, sum 10000"}
+{"prompt":"...","policy":{"risk":"Balanced","minUsdc":3000,"maxAsset":4000},"allowedTokens":["USDC","NVDAc","AAPLc","MSFTc","METAc","GOOGLc","AMZNc","TSLAc","MSTRc","SNDKc","SPCXc"],"units":"basis points, sum 10000"}
 // expected JSON response
 {"allocation":[{"token":"USDC","bps":5500},{"token":"NVDAc","bps":2500},{"token":"MSFTc","bps":2000}],"explanation":"..."}
 ```
 
 Yanıt Zod ve deterministik validator ile doğrulanır; hatalı öneri yayımlanamaz. Adapter timeout'u 20 saniyedir. Prompt/strateji verilerinin hangi sağlayıcıya gittiğini kullanım öncesi değerlendir.
+
+## Varlık listesi
+
+Stratejiler USDC ile Coinbase'in Base üzerinde ihraç ettiği 10 tokenized stock arasından seçilir: NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Liste [base.org/stocks](https://www.base.org/stocks) sayfasından alındı ve Base mainnet'te sembol/isim/decimals okunarak doğrulandı (`src/lib/assets.ts`). Bu tokenların Base Sepolia sürümü yoktur; Basefolio onlarla işlem yapmaz ve paper portföyler simüle fiyat kullanır. Coinbase bu tokenları yalnızca uygun ABD dışı ülkelerde sunar.
 
 ## Bilinen sınırlar
 

@@ -77,3 +77,11 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - `CONFIRM_TESTNET_DEPLOY=yes npm run contracts:deploy`: StrategyRegistry `0x9d646d474ba0d1bf03e61453898c160b7f9e3e90` (tx `0x9a1fc614…0706`, blok 67880263), StrategyMarketplace `0xeb6976fb3a3bbb4f3acae20617f6e5610ac0cd39` (tx `0x5e7b77c4…15d7`, blok 67880271). Deploy sonrası doğrulama geçti; kayıt `deployments/base-sepolia.json`.
 - `.env.local`: `APP_MODE=testnet`, iki kontrat adresi ve `REGISTRY_DEPLOY_BLOCK=67880263`. `npm run contracts:check` geçti (geçmiş blok sorgusu dahil).
 - Denenmedi: uygulamanın testnet modunda bu adreslerle çalıştırılması (aynı klasörde başka bir oturumun dev sunucusu açık olduğu için ikinci sunucu başlatılamadı), cüzdanla yayın/satın alma (E2E-01).
+
+## 2026-12-06 — ASSET-01 Base tokenized stock listesi
+- Kullanıcı, stratejilerin yalnızca 4 varlıkla sınırlı kalmamasını, Base üzerindeki farklı hisselerden seçilebilmesini istedi. E2E-01 hazırlığı sırasında araya girdi; E2E-01 kullanıcının cüzdan adımlarını bekliyor.
+- Kaynak: base.org/stocks "Listings" tablosu (Coinbase ihraççı, B20 precompile) ve docs.base.org tokenized stocks belgesi. 10 hissenin Base mainnet adresinde `symbol`, `name`, `decimals` salt-okur RPC ile okundu; hepsi eşleşti, 8 decimals.
+- `src/lib/assets.ts` (ticker, isim, mainnet adresi), `TOKENS` 11 varlık, `allocationSchema` en fazla 11 kayıt. Paper simülasyonuna 7 yeni token için başlangıç/oynaklık/drift; NVDAc/AAPLc/MSFTc değerleri değişmedi (mevcut paper geçmişi aynı kalır). AI adapter'ına giden `allowedTokens` artık `TOKENS`.
+- Build: her hissede "Çıkar", "Hisse ekle" seçimi, kaynak açıklaması; allocation görünümünde şirket adları; 7 yeni renk.
+- Doğrulama: `tests/paper.test.ts`'e varlık testi (liste = TOKENS, benzersiz B2… adresleri, her token simüle fiyatlı, 11 varlıklı allocation doğrulanıyor ve değer korunuyor, bilinmeyen token reddi). `npm run typecheck` ve 12 uygulama testi geçti. Uygulama içi tarayıcıda (testnet modu) TSLAc eklendi, AAPLc çıkarıldı, toplam %100; konsol hatası yok. Görsel: `reports/2026-12-06-base-stocks-build.jpg`.
+- Sınırlar: Bu hisselerin Base Sepolia karşılığı yok; Basefolio işlem yapmaz. %0 ağırlıklı satırlar yayımlanan sürüme dahil edilir. Demo seed stratejileri hâlâ ilk 3 hisseyi kullanıyor.

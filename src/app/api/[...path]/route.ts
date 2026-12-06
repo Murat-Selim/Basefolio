@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomBytes, randomUUID } from "node:crypto";
 import { decodeEventLog, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import { z } from "zod";
-import { allocationSchema, policySchema, riskSchema, validateAllocation, personalize, parseUsdc, splitFee, publicStrategy, type State, type Strategy, type StrategyVersion } from "@/lib/domain";
+import { TOKENS, allocationSchema, policySchema, riskSchema, validateAllocation, personalize, parseUsdc, splitFee, publicStrategy, type State, type Strategy, type StrategyVersion } from "@/lib/domain";
 import { metadataHash, versionHash } from "@/lib/hash";
 import { appMode, transact } from "@/lib/server/store";
 import { buyHoldings, dayDate, dayIndex, rebalance, valuate } from "@/lib/paper";
@@ -141,7 +141,7 @@ async function handle(req:NextRequest) {
       let allocation=personalize([{token:"USDC",bps:2000},{token:"NVDAc",bps:3500},{token:"AAPLc",bps:2500},{token:"MSFTc",bps:2000}],policy);
       let explanation="Demo taslak üreticisi: seçtiğin risk profili ve limitler kullanıldı. Doğal dildeki ek kısıtları manuel olarak kontrol et; canlı LLM kullanılmadı.";
       if(process.env.AI_ENDPOINT) {
-        const r=await fetch(process.env.AI_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json",...(process.env.AI_API_KEY?{Authorization:`Bearer ${process.env.AI_API_KEY}`}:{})},body:JSON.stringify({prompt,policy,allowedTokens:["USDC","NVDAc","AAPLc","MSFTc"],units:"basis points, sum 10000"}),signal:AbortSignal.timeout(20000)});
+        const r=await fetch(process.env.AI_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json",...(process.env.AI_API_KEY?{Authorization:`Bearer ${process.env.AI_API_KEY}`}:{})},body:JSON.stringify({prompt,policy,allowedTokens:TOKENS,units:"basis points, sum 10000"}),signal:AbortSignal.timeout(20000)});
         if(!r.ok) throw new ApiError("AI sağlayıcısı yanıt veremedi. Manuel dağılımı kullanabilirsin.",502);
         const response=z.object({allocation:allocationSchema,explanation:z.string().max(2000)}).parse(await r.json());
         allocation=response.allocation; explanation=response.explanation;
