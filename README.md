@@ -103,6 +103,12 @@ Gerçek sağlayıcı bağlamak için sunucunda aşağıdaki HTTP sözleşmesini 
 
 Yanıt Zod ve deterministik validator ile doğrulanır; hatalı öneri yayımlanamaz. Adapter timeout'u 20 saniyedir. Prompt/strateji verilerinin hangi sağlayıcıya gittiğini kullanım öncesi değerlendir.
 
+## Barındırma (hosting)
+
+Basefolio durumu `DATA_DIR` altındaki bir SQLite dosyasında tutar. Bu yüzden **kalıcı ve yazılabilir diski olan bir sunucu** gerekir (kendi sunucun, VPS ya da kalıcı volume destekleyen bir platform). Vercel gibi serverless ortamlarda dosya sistemi salt okunur ve kalıcı değildir; bu durumda API `503` ve "Server storage is not writable…" mesajı döner. Cüzdan girişi de bu yüzden çalışmaz.
+
+Testnet modunda ayrıca şu ortam değişkenleri gerekir: `APP_MODE=testnet`, `NEXT_PUBLIC_REGISTRY_ADDRESS`, `NEXT_PUBLIC_MARKETPLACE_ADDRESS`, `REGISTRY_DEPLOY_BLOCK` ve gerekirse `APP_ORIGIN`. `NEXT_PUBLIC_` değerleri build sırasında gömülür; değiştirince yeniden build al. `.env.local` git'e girmez, bu değerler hosting panelinde ayrıca tanımlanmalı. `DEPLOYER_PRIVATE_KEY` uygulama sunucusuna konmamalı.
+
 ## Varlık listesi
 
 Stratejiler USDC ile Coinbase'in Base üzerinde ihraç ettiği 10 tokenized stock arasından seçilir: NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Liste [base.org/stocks](https://www.base.org/stocks) sayfasından alındı ve Base mainnet'te sembol/isim/decimals okunarak doğrulandı (`src/lib/assets.ts`). Bu tokenların Base Sepolia sürümü yoktur; Basefolio onlarla işlem yapmaz ve paper portföyler simüle fiyat kullanır. Coinbase bu tokenları yalnızca uygun ABD dışı ülkelerde sunar.

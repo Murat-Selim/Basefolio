@@ -39,7 +39,7 @@ function hash32(text: string): number {
 }
 const cache = new Map<Token, bigint[]>();
 export function priceAt(token: Token, day: number): bigint {
-  if (!Number.isInteger(day) || day < 0) throw new Error("Geçersiz simülasyon günü.");
+  if (!Number.isInteger(day) || day < 0) throw new Error("Invalid simulation day.");
   if (token === "USDC") return BASE.USDC;
   const prices = cache.get(token) ?? [BASE[token]];
   for (let d = prices.length; d <= day; d++) {
@@ -55,7 +55,7 @@ export function holdingsValue(holdings: Holding[], day: number): bigint { return
 // Buys target weights with integer base units; every rounding remainder stays in USDC,
 // so the opening value equals the amount exactly.
 export function buyHoldings(allocation: Allocation, amount: bigint, day: number): Holding[] {
-  if (amount <= 0n) throw new Error("Portföy tutarı pozitif olmalı.");
+  if (amount <= 0n) throw new Error("Portfolio amount must be positive.");
   const stocks = allocation.filter(a => a.token !== "USDC" && a.bps > 0).map(a => {
     const budget = (amount * BigInt(a.bps)) / 10000n, units = (budget * UNIT) / priceAt(a.token, day);
     return { token: a.token as Token, units: units.toString() };
@@ -106,7 +106,7 @@ export function valuate(p: Portfolio, today: number): Valuation {
 // Restores target weights at the day's simulated prices. Paper only: no fees, no swaps.
 export function rebalance(p: Portfolio, today: number): PaperEvent {
   const events = paperEvents(p), last = events.at(-1)!;
-  if (today < last.day) throw new Error("Simülasyon günü geriye gidemez.");
+  if (today < last.day) throw new Error("The simulation day cannot go backwards.");
   const value = holdingsValue(last.holdings, today);
   const next: PaperEvent = { day: today, kind: "rebalance", holdings: buyHoldings(p.allocation, value, today), value: value.toString() };
   p.events = [...events, next];

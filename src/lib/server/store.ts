@@ -3,10 +3,11 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { State } from "../domain";
 import { seedState } from "../seed";
+import { ConfigError } from "../errors";
 
 export function appMode(): "demo" | "testnet" {
   const mode = process.env.APP_MODE ?? (process.env.NODE_ENV === "production" ? "testnet" : "demo");
-  if (mode !== "demo" && mode !== "testnet") throw new Error("APP_MODE demo veya testnet olmalı.");
+  if (mode !== "demo" && mode !== "testnet") throw new ConfigError("APP_MODE must be demo or testnet.");
   return mode;
 }
 const globalStore = globalThis as unknown as { basefolioQueue?: Promise<unknown> };
@@ -15,9 +16,16 @@ const globalStore = globalThis as unknown as { basefolioQueue?: Promise<unknown>
 export async function transact<T>(action: (state: State) => T | Promise<T>): Promise<T> {
   const work = (globalStore.basefolioQueue ?? Promise.resolve()).then(async () => {
     const dir = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR ?? ".data");
-    await mkdir(dir, { recursive: true });
     const mode = appMode();
-    const db = new DatabaseSync(path.join(dir, `${mode}.sqlite`));
+    let db: DatabaseSync;
+    try {
+      await mkdir(dir, { recursive: true });
+      db = new DatabaseSync(path.join(dir, `${mode}.sqlite`));
+      db.exec("PRAGMA user_version");
+    } catch (e) {
+      console.error("Storage unavailable", (e as NodeJS.ErrnoException).code ?? (e as Error).message);
+      throw new ConfigError("Server storage is not writable. Run Basefolio on a server with a persistent disk and set DATA_DIR to a writable directory; serverless hosts such as Vercel have no persistent disk.");
+    }
     try {
       db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
       db.exec("CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)");

@@ -15,13 +15,13 @@ const riskLimits: Record<Risk, { minUsdc: number; maxAsset: number }> = {
 };
 export function validateAllocation(input: unknown, policy: Policy): string[] {
   const result = allocationSchema.safeParse(input);
-  if (!result.success) return ["Yalnızca izinli varlıklar ve 0–10000 arası tam sayı ağırlıklar kullanılabilir."];
+  if (!result.success) return ["Only allowed assets and integer weights between 0 and 10000 can be used."];
   const a = result.data, errors: string[] = [];
   const limits = riskLimits[policy.risk];
-  if (new Set(a.map(x => x.token)).size !== a.length) errors.push("Aynı varlık birden fazla kez kullanılamaz.");
-  if (a.reduce((s, x) => s + x.bps, 0) !== 10000) errors.push("Ağırlıkların toplamı tam %100 olmalı.");
-  if ((a.find(x => x.token === "USDC")?.bps ?? 0) < Math.max(policy.minUsdc, limits.minUsdc)) errors.push("USDC ağırlığı risk profilinin veya belirlediğin alt sınırın altında.");
-  if (a.some(x => x.token !== "USDC" && x.bps > Math.min(policy.maxAsset, limits.maxAsset))) errors.push("Bir hisse, yoğunlaşma limitini aşıyor.");
+  if (new Set(a.map(x => x.token)).size !== a.length) errors.push("The same asset cannot be used more than once.");
+  if (a.reduce((s, x) => s + x.bps, 0) !== 10000) errors.push("Weights must add up to exactly 100%.");
+  if ((a.find(x => x.token === "USDC")?.bps ?? 0) < Math.max(policy.minUsdc, limits.minUsdc)) errors.push("The USDC weight is below your risk profile's or your own minimum.");
+  if (a.some(x => x.token !== "USDC" && x.bps > Math.min(policy.maxAsset, limits.maxAsset))) errors.push("A stock exceeds the concentration limit.");
   return errors;
 }
 export function personalize(source: Allocation, policy: Policy): Allocation {
@@ -34,7 +34,7 @@ export function personalize(source: Allocation, policy: Policy): Allocation {
   return [{ token: "USDC", bps: 10000 - adapted.reduce((s,x) => s+x.bps, 0) }, ...adapted];
 }
 export function parseUsdc(value: string): bigint {
-  if (!/^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(value)) throw new Error("Geçerli USDC tutarı gir (en fazla 6 ondalık).");
+  if (!/^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(value)) throw new Error("Enter a valid USDC amount (up to 6 decimals).");
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, "0"));
 }

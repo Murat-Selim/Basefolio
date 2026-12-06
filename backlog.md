@@ -42,12 +42,15 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 - AI-01: Deterministik risk uyarlaması ve gerekçe çalışıyor; canlı LLM adapter'ı bağlı değil.
 - PAPER-01: Tamamlandı. Holdings integer birimlerle tutuluyor; simüle fiyatla değer, getiri, max/güncel drawdown, 5 puan sapma sinyali ve açık onaylı paper rebalance çalışıyor.
 - [ ] PRICE-01: Doğrulanmış tokenized stock fiyat kaynağı (ihraççı/oracle) seçilince simüle beslemeyi değiştir; fiyat tazeliği kontrolü ekle. Aday: Base belgelerinde her hisse için Chainlink NAV feed'i (Base mainnet, 8 decimals, total-return değeri; piyasa kapalıyken son değer) ve `api.coinbase.com/v1/tokenized-stocks`. Seçim kullanıcı kararı gerektirir.
-- E2E-01: Kontratlar Base Sepolia'da (DEPLOY-01). Kalan: iki ayrı test cüzdanı (creator ve copier), copier için Circle faucet'ten test USDC ve her ikisi için az miktarda test ETH; tarayıcı cüzdan eklentisiyle yayın ve satın alma akışı.
+- E2E-01: Kontratlar Base Sepolia'da (DEPLOY-01). 2026-12-06: Kullanıcı Vercel'deki kopyada cüzdan girişinde genel hata aldı (sebep: serverless dosya sistemi, HOST-01). Yerel testnet sunucusu (127.0.0.1:3000) ile denenebilir. Kalan: iki ayrı test cüzdanı (creator ve copier), copier için Circle faucet'ten test USDC ve her ikisi için az miktarda test ETH; tarayıcı cüzdan eklentisiyle yayın ve satın alma akışı.
 - [ ] REP-01: Doğrulanabilir performans kaynağı ve gerçek risk-adjusted reputation hesaplamasını ekle; mevcut örnek getirileri gerçek puanlamada kullanma.
 - [x] RECOVERY-01: Yarıda kalan creator registry/version yayınlarını zincirden geri yükleme akışı ekle. (Yerel Hardhat zincirinde testnet modu API ve UI ile doğrulandı; Base Sepolia'da denenmedi.)
 - [x] SEC-01: Zincirde yayımlanmış ama içeriği olmayan (terk edilmiş) sürümlerin satın alınmasını engelle. `StrategyRegistry.retireVersion` + `isPurchasable`; Marketplace emekliye ayrılmış sürümü reddeder. Kontratlar testnet'e deploy edilmeden önce değişti; yeniden deploy maliyeti yok.
 - [x] DEPLOY-01: Testnet deploy hazırlığı: salt-okur ön kontrol (`contracts:preflight`), korumalı deploy + deploy sonrası bağlantı doğrulaması ve `deployments/base-sepolia.json` kaydı, uygulama yapılandırma kontrolü (`contracts:check`). Yerel Hardhat düğümünde prova edildi; 2026-12-05'te Base Sepolia'ya deploy edildi ve `contracts:check` geçti (adresler const.md).
 - [x] ASSET-01: Varlık listesini 3 hisseden Coinbase'in Base üzerindeki 10 tokenized stock'una genişlet; Build ekranında hisse ekle/çıkar. (Kullanıcı isteği, 2026-12-06.)
+- [x] I18N-01: Arayüz, API hata mesajları ve seed metinleri İngilizce; cüzdan hataları (eklenti yok, reddedildi, yanlış ağ, bekleyen istek, yetersiz ETH) anlaşılır mesajlara çevrildi. (Kullanıcı isteği, 2026-12-06.)
+- [x] CFG-01: Yazılamayan depolama ve eksik kontrat adresleri genel 500 yerine açık 503 yapılandırma hatası döner.
+- [ ] HOST-01: Kalıcı diskli barındırma seçimi (Vercel serverless SQLite dosyasını tutamaz). Seçenekler: kalıcı volume'lu sunucu/platform veya SQLite uyumlu barındırılan veritabanı. Kullanıcı kararı gerektirir.
 - [ ] UPG-01: `next build`, Next.js 16.4.3 için bilinen güvenlik açığı uyarısı veriyor; sürüm yükseltmesini değerlendir.
 - Kanıt ve sınırlar: `reports/2026-10-31-initial-build.md`.
 

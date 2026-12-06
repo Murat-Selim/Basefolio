@@ -85,3 +85,11 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Build: her hissede "Çıkar", "Hisse ekle" seçimi, kaynak açıklaması; allocation görünümünde şirket adları; 7 yeni renk.
 - Doğrulama: `tests/paper.test.ts`'e varlık testi (liste = TOKENS, benzersiz B2… adresleri, her token simüle fiyatlı, 11 varlıklı allocation doğrulanıyor ve değer korunuyor, bilinmeyen token reddi). `npm run typecheck` ve 12 uygulama testi geçti. Uygulama içi tarayıcıda (testnet modu) TSLAc eklendi, AAPLc çıkarıldı, toplam %100; konsol hatası yok. Görsel: `reports/2026-12-06-base-stocks-build.jpg`.
 - Sınırlar: Bu hisselerin Base Sepolia karşılığı yok; Basefolio işlem yapmaz. %0 ağırlıklı satırlar yayımlanan sürüme dahil edilir. Demo seed stratejileri hâlâ ilk 3 hisseyi kullanıyor.
+
+## 2026-12-06 — I18N-01 İngilizce arayüz, CFG-01 yapılandırma hataları
+- Kullanıcı cüzdan bağlantısında "İşlem tamamlanamadı. Yapılandırmayı kontrol edip tekrar dene." hatası aldı ve arayüzün İngilizce olmasını istedi. Hata Vercel'e deploy edilen kopyadaydı; yerel testnet sunucusuna hiç giriş isteği ulaşmamıştı.
+- Sebep (kod incelemesiyle; Vercel logları görülmedi): production'da varsayılan mod testnet, `DATA_DIR` (.data) serverless ortamda yazılamaz ve kalıcı değil; her API isteği genel 500 döndü. `.env.local` git'e girmediği için kontrat adresleri de Vercel'de tanımlı değil.
+- CFG-01: `ConfigError`; depolama açılamazsa ve kontrat adresleri eksikse API 503 ve ayarın adını söyleyen mesaj döner (değer göstermez). `tests/config.test.ts`.
+- I18N-01: `workspace.tsx`, API, domain/paper/chain/store hata mesajları ve seed metinleri İngilizce; `<html lang="en">`. Cüzdan hataları için `walletErrorMessage` (eklenti yok, kullanıcı reddi, bekleyen istek, ağ, yetersiz ETH). Geliştirici CLI script'leri (deploy/preflight/check) Türkçe kaldı.
+- Doğrulama: `npm run typecheck`, `npm test` 13 uygulama + 1 kontrat testi geçti. Uygulama içi tarayıcıda Discover/Build/cüzdan penceresi İngilizce; eklentisiz tarayıcıda "No Ethereum wallet was found…" mesajı görüldü. Görsel: `reports/2026-12-06-english-wallet-dialog.jpg`. Gerçek cüzdan eklentisiyle giriş ve Vercel üzerinde deneme yapılmadı.
+- Not: Mevcut yerel `.data/demo.sqlite` eski Türkçe seed metinlerini saklıyor; yeni kurulumlar İngilizce seed alır.

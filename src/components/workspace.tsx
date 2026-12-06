@@ -132,10 +132,28 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
         },
   );
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error ?? "İşlem tamamlanamadı.");
+  if (!r.ok) throw new Error(data.error ?? "The request could not be completed.");
   return data;
 }
 const client = createPublicClient({ chain: baseSepolia, transport: http() });
+// Wallet libraries throw technical errors; show the user what to do instead.
+function walletErrorMessage(e: unknown): string {
+  const chain: { name?: string; code?: number; shortMessage?: string; message?: string }[] = [];
+  for (let x = e as { cause?: unknown } | undefined, i = 0; x && i < 6; x = x.cause as { cause?: unknown } | undefined, i++) chain.push(x as never);
+  const has = (test: (x: (typeof chain)[number]) => boolean) => chain.some(test);
+  if (has((x) => x.name === "ProviderNotFoundError" || /provider not found/i.test(x.message ?? "")))
+    return "No Ethereum wallet was found in this browser. Install a wallet extension such as MetaMask or Coinbase Wallet, then reload the page.";
+  if (has((x) => x.name === "UserRejectedRequestError" || x.code === 4001 || /user (rejected|denied)/i.test(x.message ?? "")))
+    return "The request was rejected in your wallet. Nothing was signed or sent.";
+  if (has((x) => x.code === -32002 || /already pending/i.test(x.message ?? "")))
+    return "Your wallet already has a pending request. Open the wallet extension and finish or dismiss it.";
+  if (has((x) => x.name === "SwitchChainError" || x.code === 4902 || /chain/i.test(x.name ?? "")))
+    return "Switch your wallet to Base Sepolia (chain ID 84532) and try again.";
+  if (has((x) => /insufficient funds/i.test(x.message ?? "")))
+    return "Not enough Base Sepolia ETH in this wallet to pay for gas.";
+  const first = chain[0];
+  return first?.shortMessage ?? (e instanceof Error ? e.message : "The action failed.");
+}
 const short = (user: string) =>
   user.startsWith("demo:")
     ? user.replace("demo:", "Demo · ")
@@ -156,7 +174,7 @@ const tokenClasses: Record<string, string> = {
 function Sparkline({
   series,
   id,
-  label = "Örnek performans eğrisi",
+  label = "Sample performance curve",
 }: {
   series: number[];
   id: string;
@@ -255,25 +273,24 @@ function PaperPortfolioCard({
       <CardHeader>
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">Paper portfolio</Badge>
-          <Badge variant="secondary">Simüle fiyat</Badge>
+          <Badge variant="secondary">Simulated prices</Badge>
         </div>
         <CardTitle>{name}</CardTitle>
         <CardDescription>
-          {portfolio.policy.risk} · {dayDate(v.startDay)} başlangıç ·{" "}
-          {v.day - v.startDay} gün
+          {portfolio.policy.risk} · started {dayDate(v.startDay)} ·{" "} {v.day - v.startDay} days
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <div>
-          <p className="text-xs text-muted-foreground">Simüle güncel değer</p>
+          <p className="text-xs text-muted-foreground">Simulated current value</p>
           <p className="metric-value text-3xl">{usdcLabel(v.value)}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Başlangıç {usdcLabel(v.invested)}
+            Invested {usdcLabel(v.invested)}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-lg border border-border p-3">
-            <p className="text-[11px] text-muted-foreground">Simüle getiri</p>
+            <p className="text-[11px] text-muted-foreground">Simulated return</p>
             <p
               className={cn(
                 "metric-value text-lg",
@@ -289,7 +306,7 @@ function PaperPortfolioCard({
             <p className="metric-value text-lg">{pct(-v.maxDrawdownBps)}</p>
             {v.currentDrawdownBps >= 1000 && (
               <p className="mt-1 text-[11px] text-amber-400">
-                Zirveden {pct(v.currentDrawdownBps)} aşağıda
+                {pct(v.currentDrawdownBps)} below peak
               </p>
             )}
           </div>
@@ -299,18 +316,18 @@ function PaperPortfolioCard({
             <Sparkline
               series={curve}
               id={portfolio.id}
-              label="Simüle paper portföy değer eğrisi"
+              label="Simulated paper portfolio value curve"
             />
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">
-            Değer eğrisi en az iki simülasyon gününden sonra görünür.
+            The value curve appears after at least two simulation days.
           </p>
         )}
         <Separator />
         <div className="flex flex-col gap-2">
           <p className="text-xs text-muted-foreground">
-            Güncel ağırlık / hedef
+            Current weight / target
           </p>
           {v.weights.map((w) => (
             <div
@@ -336,7 +353,7 @@ function PaperPortfolioCard({
           <Alert>
             <Scale />
             <AlertTitle>
-              Rebalance önerisi · en büyük sapma {pct(v.driftBps)}
+              Rebalance proposal · largest drift {pct(v.driftBps)}
             </AlertTitle>
             <AlertDescription>
               {confirming ? (
@@ -350,31 +367,28 @@ function PaperPortfolioCard({
                     ))}
                   </ul>
                   <p className="text-xs">
-                    Paper işlemdir; gerçek swap, gas veya DEX ücreti yoktur.
-                    Fark USDC ile karşılanır.
+                    Paper trade only: no real swap, gas or DEX fees. Differences are settled in USDC.
                   </p>
                 </div>
               ) : (
-                "Hedef ağırlıktan 5 puan veya daha fazla sapma var. İşlem senin onayın olmadan yapılmaz."
+                "A weight has drifted 5 points or more from its target. Nothing happens without your approval."
               )}
             </AlertDescription>
           </Alert>
         ) : (
           <p className="text-xs text-muted-foreground">
-            Sapma {pct(v.driftBps)}; 5 puan eşiğinin altında, rebalance
-            gerekmiyor.
+            Drift {pct(v.driftBps)} is below the 5-point threshold; no rebalance needed.
           </p>
         )}
         <p className="text-[11px] leading-5 text-muted-foreground">
-          Değerler deterministik simülasyon fiyatlarıyla hesaplanır; gerçek
-          piyasa verisi veya canlı getiri değildir.
+          Values use deterministic simulated prices; they are not market data or live returns.
         </p>
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
         {v.rebalance.needed && !confirming && (
           <Button onClick={() => setConfirming(true)}>
             <Scale data-icon="inline-start" />
-            Öneriyi incele
+            Review proposal
           </Button>
         )}
         {v.rebalance.needed && confirming && (
@@ -388,15 +402,15 @@ function PaperPortfolioCard({
               ) : (
                 <Check data-icon="inline-start" />
               )}
-              Onaylıyorum, uygula
+              I approve, apply
             </Button>
             <Button variant="ghost" onClick={() => setConfirming(false)}>
-              Vazgeç
+              Cancel
             </Button>
           </>
         )}
         <Button variant="outline" onClick={onReview}>
-          Strateji sürümünü aç
+          Open strategy version
         </Button>
       </CardFooter>
     </Card>
@@ -467,18 +481,18 @@ function RecoveryPanel({
     setFailed("");
     api<RecoveryReport>("creator/recovery")
       .then(setReport)
-      .catch((e) => setFailed(e instanceof Error ? e.message : "Okunamadı."));
+      .catch((e) => setFailed(e instanceof Error ? e.message : "Could not be read."));
   }, []);
   useEffect(load, [load]);
   if (failed)
     return (
       <Alert variant="destructive" className="mb-7">
         <LifeBuoy />
-        <AlertTitle>Zincir kayıtları okunamadı</AlertTitle>
+        <AlertTitle>Could not read onchain records</AlertTitle>
         <AlertDescription>
           {failed}{" "}
           <Button size="sm" variant="outline" onClick={load}>
-            Tekrar dene
+            Try again
           </Button>
         </AlertDescription>
       </Alert>
@@ -491,22 +505,21 @@ function RecoveryPanel({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <LifeBuoy className="size-4" />
-          Yarım kalan yayınlar
+          Interrupted publishes
         </CardTitle>
         <CardDescription>
-          Zincirde olup Basefolio kaydı eksik kalan işlemler. Zincirde yalnızca
-          hash bulunduğu için kayıt, yalnızca aynı içerikle tamamlanabilir.
+          Onchain publishes with a missing Basefolio record. The chain only stores hashes, so a record can only be completed with the same content.
           {!report.fullScan &&
-            ` Son bloklar tarandı (${report.scannedFrom}–${report.scannedTo}); tam tarama için REGISTRY_DEPLOY_BLOCK ayarla.`}
+            ` Only recent blocks were scanned (${report.scannedFrom}–${report.scannedTo}); set REGISTRY_DEPLOY_BLOCK for a full scan.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {report.orphans.map((o) => {
           const source =
             local && metadataHash(local) === o.metadataHash
-              ? { label: "bu tarayıcıda saklanan taslak", value: local }
+              ? { label: "the draft saved in this browser", value: local }
               : metadataHash(form) === o.metadataHash
-                ? { label: "Build & Publish formu", value: form }
+                ? { label: "the Build & Publish form", value: form }
                 : null;
           return (
             <div
@@ -514,15 +527,15 @@ function RecoveryPanel({
               className="flex flex-col gap-3 rounded-lg border border-border p-4"
             >
               <p className="text-sm">
-                Zincir strateji #{o.chainId} · {formatUsdc(o.price)} USDC ·{" "}
+                Onchain strategy #{o.chainId} · {formatUsdc(o.price)} USDC ·{" "}
                 {o.latestVersion
-                  ? `${o.latestVersion} sürüm zincirde`
-                  : "sürüm henüz zincirde değil"}
+                  ? `${o.latestVersion} version(s) onchain`
+                  : "no version onchain yet"}
               </p>
               <p className="text-xs text-muted-foreground">
                 {source
-                  ? `İçerik kaynağı: ${source.label} (zincirdeki hash ile eşleşiyor).`
-                  : "Eşleşen içerik bulunamadı. Build & Publish formunu bu stratejiyi oluşturduğun ad, açıklama ve riskle aynı doldur; buton açılır."}
+                  ? `Content source: ${source.label} (matches the onchain hash).`
+                  : "No matching content found. Fill in the Build & Publish form with the same name, description and risk you used for this strategy to enable the button."}
               </p>
               <Button
                 className="w-fit"
@@ -542,14 +555,14 @@ function RecoveryPanel({
                     });
                     if (source!.value === local)
                       localStorage.removeItem(pendingKey(user));
-                    await onDone("Yarım kalan yayın tamamlandı.");
+                    await onDone("Interrupted publish completed.");
                     load();
                   })
                 }
               >
                 {o.latestVersion === 0
-                  ? "Sürümü zincirde yayımla ve kaydı tamamla"
-                  : "Kaydı tamamla"}
+                  ? "Publish the version onchain and complete the record"
+                  : "Complete the record"}
               </Button>
             </div>
           );
@@ -568,8 +581,7 @@ function RecoveryPanel({
               {d.priceMismatch && (
                 <div className="flex flex-wrap items-center gap-3 text-sm">
                   <span>
-                    Zincir fiyatı {formatUsdc(d.chainPrice)} USDC, kayıtlı fiyat{" "}
-                    {formatUsdc(d.backendPrice)} USDC.
+                    Onchain price {formatUsdc(d.chainPrice)} USDC, recorded price{" "} {formatUsdc(d.backendPrice)} USDC.
                   </span>
                   <Button
                     size="sm"
@@ -578,23 +590,19 @@ function RecoveryPanel({
                     onClick={() =>
                       run(async () => {
                         await api(`strategies/${d.id}/sync`, {});
-                        await onDone("Fiyat zincirdeki değerle eşitlendi.");
+                        await onDone("Price synced with the onchain value.");
                         load();
                       })
                     }
                   >
-                    Fiyatı zincirden al
+                    Use the onchain price
                   </Button>
                 </div>
               )}
               {d.missingVersions.length > 0 && (
                 <div className="flex flex-col gap-2 text-sm">
                   <span>
-                    Zincirde kaydı eksik sürüm: v
-                    {d.missingVersions.join(", v")}. Basefolio bu sürümleri
-                    listelemez, ancak kontrat üzerinden satın alınabilirler.
-                    İçeriği kaybolduysa satıştan kaldır; işlem geri alınamaz ve
-                    mevcut erişimleri etkilemez.
+                    Onchain versions without a record: v {d.missingVersions.join(", v")}. Basefolio does not list them, but they can still be bought through the contract. If their content is lost, retire them; this cannot be undone and does not affect existing access.
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {d.missingVersions.map((n) => (
@@ -605,16 +613,16 @@ function RecoveryPanel({
                         disabled={busy}
                         onClick={() =>
                           window.confirm(
-                            `v${n} zincirde kalıcı olarak satıştan kaldırılacak. Bu işlem geri alınamaz. Devam edilsin mi?`,
+                            `v${n} will be permanently retired onchain. This cannot be undone. Continue?`,
                           ) &&
                           run(async () => {
                             await retireVersion(d.chainId, n);
-                            await onDone(`v${n} zincirde satıştan kaldırıldı.`);
+                            await onDone(`v${n} was retired onchain.`);
                             load();
                           })
                         }
                       >
-                        v{n} sürümünü satıştan kaldır
+                        Retire v{n}
                       </Button>
                     ))}
                   </div>
@@ -627,12 +635,12 @@ function RecoveryPanel({
                         run(async () => {
                           await api(`strategies/${d.id}/version`, pendingVersion);
                           localStorage.removeItem(`bf-version:${user}:${d.id}`);
-                          await onDone("Eksik sürüm kaydı tamamlandı.");
+                          await onDone("Missing version record completed.");
                           load();
                         })
                       }
                     >
-                      Saklanan taslakla sürüm kaydını tamamla
+                      Complete the version record from the saved draft
                     </Button>
                   )}
                 </div>
@@ -673,7 +681,7 @@ function PolicyFields({
   return (
     <FieldGroup>
       <Field>
-        <FieldLabel htmlFor="risk">Risk profili</FieldLabel>
+        <FieldLabel htmlFor="risk">Risk profile</FieldLabel>
         <NativeSelect
           id="risk"
           value={value.risk}
@@ -704,7 +712,7 @@ function PolicyFields({
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="max-asset">Maks. hisse (%)</FieldLabel>
+          <FieldLabel htmlFor="max-asset">Max per stock (%)</FieldLabel>
           <Input
             id="max-asset"
             type="number"
@@ -721,8 +729,7 @@ function PolicyFields({
         </Field>
       </div>
       <FieldDescription>
-        Risk profili ek alt ve üst sınırlar uygular. USDC, hisse yoğunlaşma
-        limitine dahil değildir.
+        The risk profile applies additional floors and caps. USDC does not count toward the per-stock concentration limit.
       </FieldDescription>
     </FieldGroup>
   );
@@ -747,7 +754,7 @@ export function Workspace({ page }: { page: string }) {
     [filter, setFilter] = useState("all"),
     [sort, setSort] = useState("featured");
   const [prompt, setPrompt] = useState(
-    "Orta riskli teknoloji portföyü oluştur. En az %30 USDC tut, tek hisse en fazla %40 olsun.",
+    "Build a medium-risk technology portfolio. Keep at least 30% USDC and no more than 40% in any single stock.",
   );
   const [draft, setDraft] = useState<Allocation>([
     { token: "USDC", bps: 3000 },
@@ -757,10 +764,10 @@ export function Workspace({ page }: { page: string }) {
   ]);
   const [name, setName] = useState("My Balanced Strategy"),
     [description, setDescription] = useState(
-      "Teknoloji liderleri ile nakit rezervini dengeleyen, aylık gözden geçirilen paper strateji.",
+      "A paper strategy that balances technology leaders with a cash reserve, reviewed monthly.",
     );
   const [rules, setRules] = useState(
-      "Aylık gözden geçir; 5 puan sapmada kullanıcı onayıyla yeniden dengele.",
+      "Review monthly; rebalance with user approval when a weight drifts 5 points.",
     ),
     [price, setPrice] = useState("0.50"),
     [draftNote, setDraftNote] = useState("");
@@ -787,7 +794,7 @@ export function Workspace({ page }: { page: string }) {
     try {
       await work();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "İşlem başarısız.");
+      setError(walletErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -814,7 +821,7 @@ export function Workspace({ page }: { page: string }) {
       if (!address) {
         const connector = connect.connectors[0];
         if (!connector)
-          throw new Error("Tarayıcıda bir Ethereum cüzdanı bulunamadı.");
+          throw new Error("No Ethereum wallet was found in this browser.");
         const r = await connect.connectAsync({ connector });
         address = r.accounts[0];
       }
@@ -843,7 +850,7 @@ export function Workspace({ page }: { page: string }) {
       !account.address ||
       data?.user?.toLowerCase() !== account.address.toLowerCase()
     )
-      throw new Error("Giriş yaptığın cüzdanı bağla ve tekrar dene.");
+      throw new Error("Connect the wallet you signed in with and try again.");
     // Simulation catches chain errors before a wallet confirmation request.
     const simulation = await client.simulateContract({
       address,
@@ -853,9 +860,9 @@ export function Workspace({ page }: { page: string }) {
       account: account.address,
     } as Parameters<typeof client.simulateContract>[0]);
     const refreshed = await wallet.refetch();
-    if (!refreshed.data) throw new Error("Cüzdan bağlantısı yenilenemedi.");
+    if (!refreshed.data) throw new Error("Could not refresh the wallet connection.");
     const hash = await refreshed.data.writeContract(simulation.request);
-    setNotice("İşlem gönderildi. Zincir onayı bekleniyor…");
+    setNotice("Transaction sent. Waiting for onchain confirmation…");
     await client.waitForTransactionReceipt({ hash, confirmations: 2 });
     return hash;
   }
@@ -863,7 +870,7 @@ export function Workspace({ page }: { page: string }) {
     const registry = process.env.NEXT_PUBLIC_REGISTRY_ADDRESS as Address,
       marketplace = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS as Address;
     if (!registry || !marketplace)
-      throw new Error("Testnet kontratları henüz yapılandırılmadı.");
+      throw new Error("Testnet contracts are not configured yet.");
     return { registry, marketplace };
   }
   async function openStrategy(item: PublicStrategy, n = item.latestVersion) {
@@ -905,7 +912,7 @@ export function Workspace({ page }: { page: string }) {
         : undefined;
       if (data?.mode === "testnet" && !txHash) {
         if (!selected.chainId)
-          throw new Error("Strateji henüz zincirde yayımlanmadı.");
+          throw new Error("This strategy is not published onchain yet.");
         const { marketplace } = addresses();
         const allowance = await client.readContract({
           address: USDC,
@@ -945,8 +952,8 @@ export function Workspace({ page }: { page: string }) {
       setDetail(r.version);
       setNotice(
         data?.mode === "demo"
-          ? "Demo kopyalama tamamlandı. Gerçek ödeme yapılmadı."
-          : "Testnet ödemesi doğrulandı. Bu sürüme erişimin açıldı.",
+          ? "Demo copy complete. No real payment was made."
+          : "Testnet payment verified. You now have access to this version.",
       );
     });
   }
@@ -956,7 +963,7 @@ export function Workspace({ page }: { page: string }) {
       const errors = validateAllocation(draft, policy);
       if (errors.length) throw new Error(errors.join(" "));
       const units = parseUsdc(price);
-      if (units <= 0n) throw new Error("Pozitif fiyat gir.");
+      if (units <= 0n) throw new Error("Enter a positive price.");
       let chainId: string | undefined;
       if (data?.mode === "testnet") {
         const { registry } = addresses();
@@ -988,7 +995,7 @@ export function Workspace({ page }: { page: string }) {
               chainId = e.args.id.toString();
           } catch {}
         }
-        if (!chainId) throw new Error("Strateji kimliği bulunamadı.");
+        if (!chainId) throw new Error("Strategy id not found.");
         localStorage.setItem(
           pendingKey(data.user!),
           JSON.stringify({ ...pending, chainId }),
@@ -1011,7 +1018,7 @@ export function Workspace({ page }: { page: string }) {
       if (data?.user) localStorage.removeItem(pendingKey(data.user));
       await refresh();
       setNotice(
-        "Stratejin yayımlandı. Creator Dashboard'dan yönetebilirsin.",
+        "Your strategy is published. Manage it from the Creator Dashboard.",
       );
     });
   }
@@ -1059,20 +1066,20 @@ export function Workspace({ page }: { page: string }) {
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:bg-background focus:p-4"
       >
-        İçeriğe geç
+        Skip to content
       </a>
       <header className="border-b border-border bg-card/40">
         <div className="mx-auto flex max-w-[1520px] flex-wrap items-center justify-between gap-x-5 px-5 md:px-10">
           <Link
             href="/"
             className="flex items-center gap-2.5 py-4"
-            aria-label="Basefolio ana sayfa"
+            aria-label="Basefolio home"
           >
             <img src="/icon.svg" alt="" aria-hidden="true" width={40} height={40} className="size-10 shrink-0" />
             <span className="text-xl font-bold tracking-tight">Basefolio</span>
           </Link>
           <nav
-            aria-label="Ana menü"
+            aria-label="Main menu"
             className="site-nav order-3 flex w-full items-center gap-1 overflow-x-auto py-2 xl:order-none xl:w-auto"
           >
             {navigation.map((n) => (
@@ -1124,7 +1131,7 @@ export function Workspace({ page }: { page: string }) {
         {error && (
           <Alert variant="destructive" className="mb-6" role="alert">
             <CircleHelp />
-            <AlertTitle>İşlem tamamlanamadı</AlertTitle>
+            <AlertTitle>Something went wrong</AlertTitle>
             <AlertDescription>
               {error}
               <Button
@@ -1135,7 +1142,7 @@ export function Workspace({ page }: { page: string }) {
                   refresh().catch((e) => setError(e.message));
                 }}
               >
-                Tekrar dene
+                Try again
               </Button>
             </AlertDescription>
           </Alert>
@@ -1143,7 +1150,7 @@ export function Workspace({ page }: { page: string }) {
         {notice && (
           <Alert className="mb-6" role="status">
             <Check />
-            <AlertTitle>İşlem durumu</AlertTitle>
+            <AlertTitle>Status</AlertTitle>
             <AlertDescription>{notice}</AlertDescription>
           </Alert>
         )}
@@ -1159,14 +1166,14 @@ export function Workspace({ page }: { page: string }) {
             <h1 className="page-title">{title}</h1>
             <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
               {page === "discover"
-                ? "Create → Publish → Copy → Earn. Stratejileri keşfet, kendi risk profiline uyarla. Kontrol her zaman sende."
+                ? "Create → Publish → Copy → Earn. Discover strategies and adapt them to your risk profile. You stay in control."
                 : page === "build"
-                  ? "Fikrini bir dağılıma dönüştür. Risk kurallarını doğrula, kendi stratejini yayımla."
+                  ? "Turn your idea into an allocation, validate the risk rules and publish your strategy."
                   : page === "portfolio"
-                    ? "Onayladığın paper portföyler. Gerçek varlık alımı veya otomatik işlem yapılmaz."
+                    ? "Paper portfolios you approved. No real assets are bought and nothing trades automatically."
                     : page === "creator"
-                      ? "Stratejilerin, sürümlerin ve kopyalama gelirlerin tek yerde."
-                      : "Satın aldığın sürümlere eriş, risk profiline uyarla ve paper portföyünü oluştur."}
+                      ? "Your strategies, versions and copy revenue in one place."
+                      : "Open the versions you bought, adapt them to your risk profile and create a paper portfolio."}
             </p>
           </div>
           {page === "discover" && (
@@ -1206,10 +1213,10 @@ export function Workspace({ page }: { page: string }) {
                 value={filter}
                 onValueChange={(v) => v && setFilter(v)}
                 spacing={2}
-                aria-label="Risk filtresi"
+                aria-label="Risk filter"
                 className="flex-wrap justify-start"
               >
-                <ToggleGroupItem value="all">Tümü</ToggleGroupItem>
+                <ToggleGroupItem value="all">All</ToggleGroupItem>
                 <ToggleGroupItem value="Conservative">Low Risk</ToggleGroupItem>
                 <ToggleGroupItem value="Balanced">Balanced</ToggleGroupItem>
                 <ToggleGroupItem value="Growth">Growth</ToggleGroupItem>
@@ -1220,14 +1227,14 @@ export function Workspace({ page }: { page: string }) {
                     <Search />
                   </InputGroupAddon>
                   <InputGroupInput
-                    aria-label="Strateji ara"
+                    aria-label="Search strategies"
                     placeholder="Search strategies…"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </InputGroup>
                 <NativeSelect
-                  aria-label="Sıralama"
+                  aria-label="Sort"
                   value={sort}
                   onChange={(e) => setSort(e.target.value)}
                 >
@@ -1238,19 +1245,19 @@ export function Workspace({ page }: { page: string }) {
                     Most Copied
                   </NativeSelectOption>
                   <NativeSelectOption value="risk" disabled>
-                    Risk-adjusted · geçmiş bekleniyor
+                    Risk-adjusted · awaiting history
                   </NativeSelectOption>
                 </NativeSelect>
               </div>
             </div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>
-                {visible.length} strateji <span className="mx-2">·</span> Find
+                {visible.length} strategies <span className="mx-2">·</span> Find
                 your edge
               </span>
               <span className="flex items-center gap-1.5">
                 <CircleHelp className="size-3.5" />
-                Örnek performans · canlı getiri değildir
+                Sample performance · not live returns
               </span>
             </div>
             {!data && !error ? (
@@ -1305,7 +1312,7 @@ export function Workspace({ page }: { page: string }) {
                           <Sparkline series={s.performance.series} id={s.id} />
                         ) : (
                           <div className="flex h-16 items-center text-xs text-muted-foreground">
-                            Yeni strateji · henüz performans geçmişi yok
+                            New strategy · no performance history yet
                           </div>
                         )}
                       </div>
@@ -1313,7 +1320,7 @@ export function Workspace({ page }: { page: string }) {
                         <div>
                           <p className="mb-1 text-xs text-muted-foreground">
                             Net getiri{" "}
-                            <span className="text-[10px]">/ örnek</span>
+                            <span className="text-[10px]">/ sample</span>
                           </p>
                           <p className="metric-value text-2xl text-success">
                             {s.performance ? `+${s.performance.net}%` : "—"}
@@ -1322,7 +1329,7 @@ export function Workspace({ page }: { page: string }) {
                         <div>
                           <p className="mb-1 text-xs text-muted-foreground">
                             Max drawdown{" "}
-                            <span className="text-[10px]">/ örnek</span>
+                            <span className="text-[10px]">/ sample</span>
                           </p>
                           <p className="metric-value text-2xl text-destructive">
                             {s.performance
@@ -1336,13 +1343,13 @@ export function Workspace({ page }: { page: string }) {
                         <span>
                           {s.copies}{" "}
                           {data?.mode === "demo"
-                            ? "demo kopyalama"
-                            : "testnet kopyalama"}
+                            ? "demo copies"
+                            : "testnet copies"}
                         </span>
                         <span>
                           {s.performance
-                            ? "90 günlük örnek veri"
-                            : "Yeni yayın"}
+                            ? "90-day sample data"
+                            : "New listing"}
                         </span>
                       </div>
                     </CardContent>
@@ -1350,7 +1357,7 @@ export function Workspace({ page }: { page: string }) {
                       <Button
                         variant="outline"
                         size="icon"
-                        aria-label={`${s.name} ayrıntıları`}
+                        aria-label={`${s.name} details`}
                         onClick={() => openStrategy(s)}
                       >
                         <ArrowUpRight />
@@ -1368,17 +1375,14 @@ export function Workspace({ page }: { page: string }) {
               </div>
             ) : (
               <NoData
-                title="Strateji bulunamadı"
-                description="Arama veya risk filtresini değiştir; yeni strateji oluşturabilirsin."
+                title="No strategies found"
+                description="Change the search or risk filter, or create a new strategy."
               />
             )}
             <div className="mt-8 flex items-start gap-3 rounded-xl border border-border p-5 text-xs leading-5 text-muted-foreground">
               <ShieldCheck className="mt-0.5 size-4 shrink-0" />
               <p>
-                Bu çalışma alanındaki hisseler paper varlıklardır. Örnek
-                performans gelecekteki getiriyi göstermez. Kesin ağırlıklar
-                satın alma sonrasında açılır; kopyalanan strateji senin onayın
-                olmadan uygulanmaz.
+                Stocks in this workspace are paper assets. Sample performance does not indicate future returns. Exact weights unlock after purchase, and a copied strategy is never applied without your approval.
               </p>
             </div>
           </>
@@ -1393,8 +1397,8 @@ export function Workspace({ page }: { page: string }) {
                 </CardTitle>
                 <CardDescription>
                   {data?.aiConfigured
-                    ? "AI adapter bağlı. Öneriler policy validator'dan geçer."
-                    : "Demo taslak üreticisi · canlı AI bağlı değil. Manuel düzenleyebilirsin."}
+                    ? "AI adapter connected. Suggestions pass through the policy validator."
+                    : "Demo draft generator · no live AI connected. You can edit manually."}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -1427,7 +1431,7 @@ export function Workspace({ page }: { page: string }) {
                     }}
                   >
                     <Sparkles data-icon="inline-start" />
-                    Taslak oluştur
+                    Generate draft
                   </Button>
                   {draftNote && (
                     <Alert>
@@ -1437,7 +1441,7 @@ export function Workspace({ page }: { page: string }) {
                   <Separator />
                   <Field>
                     <FieldLabel htmlFor="strategy-name">
-                      Strateji adı
+                      Strategy name
                     </FieldLabel>
                     <Input
                       id="strategy-name"
@@ -1448,7 +1452,7 @@ export function Workspace({ page }: { page: string }) {
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="description">
-                      Public açıklama
+                      Public description
                     </FieldLabel>
                     <Textarea
                       id="description"
@@ -1459,7 +1463,7 @@ export function Workspace({ page }: { page: string }) {
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="rules">
-                      Ücretli strateji kuralları
+                      Paid strategy rules
                     </FieldLabel>
                     <Textarea
                       id="rules"
@@ -1475,7 +1479,7 @@ export function Workspace({ page }: { page: string }) {
               <CardHeader>
                 <CardTitle>Allocation & publish</CardTitle>
                 <CardDescription>
-                  İzinli varlıklar · yüzde toplamı tam 100 olmalı
+                  Allowed assets · weights must total exactly 100%
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-6">
@@ -1517,12 +1521,12 @@ export function Workspace({ page }: { page: string }) {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          aria-label={`${a.token} varlığını çıkar`}
+                          aria-label={`Remove ${a.token}`}
                           onClick={() =>
                             setDraft(draft.filter((_, j) => j !== i))
                           }
                         >
-                          Çıkar
+                          Remove
                         </Button>
                       )}
                     </Field>
@@ -1531,7 +1535,7 @@ export function Workspace({ page }: { page: string }) {
                 {STOCKS.some((s) => !draft.some((a) => a.token === s.token)) && (
                   <Field orientation="horizontal">
                     <FieldLabel htmlFor="add-stock" className="flex-1">
-                      Hisse ekle
+                      Add stock
                     </FieldLabel>
                     <NativeSelect
                       id="add-stock"
@@ -1541,7 +1545,7 @@ export function Workspace({ page }: { page: string }) {
                         if (token) setDraft([...draft, { token, bps: 0 }]);
                       }}
                     >
-                      <NativeSelectOption value="">Seç…</NativeSelectOption>
+                      <NativeSelectOption value="">Select…</NativeSelectOption>
                       {STOCKS.filter(
                         (s) => !draft.some((a) => a.token === s.token),
                       ).map((s) => (
@@ -1553,9 +1557,7 @@ export function Workspace({ page }: { page: string }) {
                   </Field>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Hisseler, Coinbase&apos;in Base üzerinde ihraç ettiği
-                  tokenized stock listesinden gelir. Basefolio bunlarla işlem
-                  yapmaz; paper portföyler simüle fiyat kullanır.
+                  Stocks come from the list of tokenized stocks Coinbase issues on Base. Basefolio does not trade them; paper portfolios use simulated prices.
                 </p>
                 <AllocationView allocation={draft} />
                 <p
@@ -1566,7 +1568,7 @@ export function Workspace({ page }: { page: string }) {
                       : "text-destructive",
                   )}
                 >
-                  Toplam: {draft.reduce((s, x) => s + x.bps, 0) / 100}%
+                  Total: {draft.reduce((s, x) => s + x.bps, 0) / 100}%
                 </p>
                 <Separator />
                 <Field>
@@ -1578,14 +1580,14 @@ export function Workspace({ page }: { page: string }) {
                     onChange={(e) => setPrice(e.target.value)}
                   />
                   <FieldDescription>
-                    Creator %85 · Platform %10 · Reward Pool %5
+                    Creator 85% · Platform 10% · Reward pool 5%
                   </FieldDescription>
                 </Field>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  Yayımlama bir portföy işlemi gerçekleştirmez.{" "}
+                  Publishing does not execute any portfolio trade.{" "}
                   {data?.mode === "demo"
-                    ? "Demo yayını yalnızca bu yerel çalışma alanına kaydedilir."
-                    : "Testnet yayını için cüzdandan registry ve sürüm işlemlerini onaylaman gerekir."}
+                    ? "A demo publish is saved only to this local workspace."
+                    : "A testnet publish asks you to approve the registry and version transactions in your wallet."}
                 </p>
               </CardContent>
               <CardFooter>
@@ -1607,8 +1609,8 @@ export function Workspace({ page }: { page: string }) {
         {(page === "purchases" || page === "creator" || page === "portfolio") &&
           !user && (
             <NoData
-              title="Çalışma alanına giriş yap"
-              description="Cüzdanını bağla veya yerel demo hesabını seç. Verilerin hesabına göre ayrılır."
+              title="Sign in to your workspace"
+              description="Connect your wallet or pick a local demo account. Data is kept separate per account."
             />
           )}
         {page === "purchases" &&
@@ -1632,8 +1634,7 @@ export function Workspace({ page }: { page: string }) {
                       </CardHeader>
                       <CardContent>
                         <p className="text-sm text-muted-foreground">
-                          Satın aldığın sürüm korunur. Yeni sürümler ayrıca
-                          erişim gerektirir.
+                          The version you bought stays yours. New versions require separate access.
                         </p>
                         {p.txHash && (
                           <a
@@ -1642,7 +1643,7 @@ export function Workspace({ page }: { page: string }) {
                             rel="noreferrer"
                             href={`https://sepolia.basescan.org/tx/${p.txHash}`}
                           >
-                            İşlemi görüntüle
+                            View transaction
                             <ExternalLink className="size-3" />
                           </a>
                         )}
@@ -1650,7 +1651,7 @@ export function Workspace({ page }: { page: string }) {
                       <CardFooter>
                         <Button onClick={() => openStrategy(s, p.version)}>
                           <SlidersHorizontal data-icon="inline-start" />
-                          Kişiselleştir & uygula
+                          Personalize & apply
                         </Button>
                       </CardFooter>
                     </Card>
@@ -1660,8 +1661,8 @@ export function Workspace({ page }: { page: string }) {
             </div>
           ) : (
             <NoData
-              title="Henüz satın alma yok"
-              description="Discover'dan bir strateji seç. Satın aldığın sürümler burada görünecek."
+              title="No purchases yet"
+              description="Pick a strategy in Discover. Versions you buy will appear here."
             />
           ))}
         {page === "creator" && user && (
@@ -1676,7 +1677,7 @@ export function Workspace({ page }: { page: string }) {
               <Stat
                 label="Strategy copies"
                 value={String(own.reduce((n, s) => n + s.copies, 0))}
-                detail="Hesabına ait stratejilerin kopyalamaları"
+                detail="Copies of your strategies"
                 icon={<Copy />}
               />
               <CreatorRevenue />
@@ -1719,7 +1720,7 @@ export function Workspace({ page }: { page: string }) {
                     <CardHeader>
                       <CardTitle>{s.name}</CardTitle>
                       <CardDescription>
-                        {s.copies} kopyalama
+                        {s.copies} copies
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -1727,14 +1728,13 @@ export function Workspace({ page }: { page: string }) {
                         {formatUsdc(s.price)} USDC
                       </p>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        Fiyat değişikliği yalnızca yeni satın almalara
-                        uygulanır.
+                        Price changes apply only to new purchases.
                       </p>
                     </CardContent>
                     <CardFooter>
                       <Button variant="outline" onClick={() => openStrategy(s)}>
                         <SlidersHorizontal data-icon="inline-start" />
-                        Fiyat & sürümleri yönet
+                        Manage price & versions
                       </Button>
                     </CardFooter>
                   </Card>
@@ -1742,8 +1742,8 @@ export function Workspace({ page }: { page: string }) {
               </div>
             ) : (
               <NoData
-                title="İlk stratejini yayımla"
-                description="Build & Publish ekranında bir dağılım oluştur, doğrula ve fiyatlandır."
+                title="Publish your first strategy"
+                description="Create, validate and price an allocation on the Build & Publish screen."
               />
             )}
           </>
@@ -1752,12 +1752,12 @@ export function Workspace({ page }: { page: string }) {
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/50 px-4 py-3 text-sm">
             <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
               <CalendarClock className="size-4" />
-              Simülasyon günü:{" "}
+              Simulation day:{" "}
               <span className="whitespace-nowrap font-mono text-foreground">
                 {data.paper.date}
               </span>
               {data.paper.offsetDays > 0 && (
-                <Badge variant="outline">demo +{data.paper.offsetDays} gün</Badge>
+                <Badge variant="outline">demo +{data.paper.offsetDays} days</Badge>
               )}
             </span>
             {data.mode === "demo" && (
@@ -1769,11 +1769,11 @@ export function Workspace({ page }: { page: string }) {
                   run(async () => {
                     await api("paper/advance", { days: 30 });
                     await refresh();
-                    setNotice("Demo simülasyon saati 30 gün ilerletildi. Değerler simüle fiyatlarla yeniden hesaplandı.");
+                    setNotice("Demo simulation clock advanced 30 days. Values were recalculated with simulated prices.");
                   })
                 }
               >
-                Demo: 30 gün ilerlet
+                Demo: advance 30 days
               </Button>
             )}
           </div>
@@ -1802,7 +1802,7 @@ export function Workspace({ page }: { page: string }) {
                         expectedDay: p.valuation.day,
                       });
                       await refresh();
-                      setNotice("Onayınla paper rebalance uygulandı; ağırlıklar hedefe döndü.");
+                      setNotice("Paper rebalance applied with your approval; weights are back on target.");
                     })
                   }
                 />
@@ -1810,8 +1810,8 @@ export function Workspace({ page }: { page: string }) {
             </div>
           ) : (
             <NoData
-              title="Paper portföyün hazır olduğunda burada"
-              description="Satın aldığın stratejiyi kişiselleştir, dağılımı kontrol et ve açık onayınla portföy oluştur."
+              title="Your paper portfolio will appear here"
+              description="Personalize a strategy you bought, check the allocation and create a portfolio with your explicit approval."
             />
           ))}
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6 text-xs text-muted-foreground">
@@ -1834,29 +1834,29 @@ export function Workspace({ page }: { page: string }) {
             <DialogTitle>Your Basefolio workspace</DialogTitle>
             <DialogDescription>
               {data?.mode === "demo"
-                ? "Demo hesapları gerçek cüzdan veya ödeme gerektirmez."
-                : "Cüzdan imzasıyla giriş yap. İmza ödeme yetkisi vermez."}
+                ? "Demo accounts need no real wallet or payment."
+                : "Sign in with a wallet signature. Signing does not authorize any payment."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
             {data?.mode === "demo" && (
               <>
                 <Button disabled={busy} onClick={() => demoLogin("creator")}>
-                  Demo Creator ile devam et
+                  Continue as Demo Creator
                 </Button>
                 <Button
                   variant="outline"
                   disabled={busy}
                   onClick={() => demoLogin("copier")}
                 >
-                  Demo Copier ile devam et
+                  Continue as Demo Copier
                 </Button>
                 <Separator />
               </>
             )}
             <Button variant="outline" disabled={busy} onClick={walletLogin}>
               <Wallet data-icon="inline-start" />
-              Cüzdan bağla & imzayla giriş yap
+              Connect wallet & sign in
             </Button>
             {user && (
               <Button
@@ -1874,12 +1874,12 @@ export function Workspace({ page }: { page: string }) {
                 }
               >
                 <LogOut data-icon="inline-start" />
-                Çıkış yap
+                Sign out
               </Button>
             )}
             {busy && (
               <p role="status" className="text-sm text-muted-foreground">
-                İşlem bekleniyor…
+                Waiting for transaction…
               </p>
             )}
             {error && (
@@ -1911,7 +1911,7 @@ export function Workspace({ page }: { page: string }) {
           {selected && (
             <div className="flex flex-col gap-5">
               <Field>
-                <FieldLabel htmlFor="version">Strateji sürümü</FieldLabel>
+                <FieldLabel htmlFor="version">Strategy version</FieldLabel>
                 <NativeSelect
                   id="version"
                   disabled={busy}
@@ -1922,8 +1922,8 @@ export function Workspace({ page }: { page: string }) {
                 >
                   {selected.versionNumbers.map((n) => (
                     <NativeSelectOption key={n} value={n}>
-                      Sürüm {n}
-                      {n === selected.latestVersion ? " · güncel" : ""}
+                      Version {n}
+                      {n === selected.latestVersion ? " · latest" : ""}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
@@ -1935,7 +1935,7 @@ export function Workspace({ page }: { page: string }) {
                 <>
                   <Badge variant="conservative" className="w-fit">
                     <Check data-icon="inline-start" />
-                    {owned ? "Creator erişimi" : "Satın alınmış sürüm"}
+                    {owned ? "Creator access" : "Purchased version"}
                   </Badge>
                   <AllocationView allocation={detail.allocation} />
                   <p className="text-sm leading-6 text-muted-foreground">
@@ -1946,7 +1946,7 @@ export function Workspace({ page }: { page: string }) {
                     <>
                       <Field>
                         <FieldLabel htmlFor="edit-price">
-                          Yeni copy fiyatı (USDC)
+                          New copy price (USDC)
                         </FieldLabel>
                         <Input
                           id="edit-price"
@@ -1973,16 +1973,16 @@ export function Workspace({ page }: { page: string }) {
                               price: editPrice,
                             });
                             await refresh();
-                            setNotice("Fiyat güncellendi.");
+                            setNotice("Price updated.");
                             setSelected(null);
                           })
                         }
                       >
-                        Fiyatı güncelle
+                        Update price
                       </Button>
                       <Field>
                         <FieldLabel htmlFor="edit-rules">
-                          Yeni sürüm kuralları
+                          New version rules
                         </FieldLabel>
                         <Textarea
                           id="edit-rules"
@@ -1990,8 +1990,7 @@ export function Workspace({ page }: { page: string }) {
                           onChange={(e) => setEditRules(e.target.value)}
                         />
                         <FieldDescription>
-                          Mevcut dağılım korunur; yeni kurallar yeni bir
-                          immutable sürüm olarak yayımlanır.
+                          The current allocation is kept; the new rules are published as a new immutable version.
                         </FieldDescription>
                       </Field>
                       <Button
@@ -2024,13 +2023,13 @@ export function Workspace({ page }: { page: string }) {
                             localStorage.removeItem(versionKey);
                             await refresh();
                             setNotice(
-                              "Yeni sürüm yayımlandı. Önceki satın almalar eski sürüme bağlı kaldı.",
+                              "New version published. Earlier purchases stay tied to their version.",
                             );
                             setSelected(null);
                           })
                         }
                       >
-                        Yeni sürüm yayımla
+                        Publish new version
                       </Button>
                     </>
                   ) : (
@@ -2057,13 +2056,13 @@ export function Workspace({ page }: { page: string }) {
                         }
                       >
                         <SlidersHorizontal data-icon="inline-start" />
-                        Riskime göre uyarla
+                        Adapt to my risk
                       </Button>
                       {adapted && (
                         <>
                           <Alert>
                             <ShieldCheck />
-                            <AlertTitle>Policy doğrulandı</AlertTitle>
+                            <AlertTitle>Policy validated</AlertTitle>
                             <AlertDescription>
                               {adapted.explanation}
                             </AlertDescription>
@@ -2071,7 +2070,7 @@ export function Workspace({ page }: { page: string }) {
                           <AllocationView allocation={adapted.allocation} />
                           <Field>
                             <FieldLabel htmlFor="paper-amount">
-                              Paper portföy tutarı (USDC)
+                              Paper portfolio amount (USDC)
                             </FieldLabel>
                             <Input
                               id="paper-amount"
@@ -2092,14 +2091,14 @@ export function Workspace({ page }: { page: string }) {
                                 });
                                 await refresh();
                                 setNotice(
-                                  "Onayladığın dağılımla paper portföy oluşturuldu. My Portfolio'da görüntüleyebilirsin.",
+                                  "Paper portfolio created with the allocation you approved. View it in My Portfolio.",
                                 );
                                 setSelected(null);
                               })
                             }
                           >
                             <Check data-icon="inline-start" />
-                            Dağılımı onayla & paper portföy oluştur
+                            Approve allocation & create paper portfolio
                           </Button>
                         </>
                       )}
@@ -2114,8 +2113,7 @@ export function Workspace({ page }: { page: string }) {
                       Strategy details are locked
                     </p>
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                      Kesin ağırlıklar ve kurallar yalnızca satın aldığın sürüm
-                      için açılır.
+                      Exact weights and rules unlock only for the version you buy.
                     </p>
                   </div>
                   <div className="flex items-baseline justify-between">
@@ -2148,15 +2146,14 @@ export function Workspace({ page }: { page: string }) {
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">
                     {data?.mode === "demo"
-                      ? "Demo kopyalama, gerçek ödeme veya gas gerektirmez."
-                      : "Yalnızca Base Sepolia test USDC. Token izni ve ödeme ayrı cüzdan onayları gerektirir. Gas copy ücretine dahil değildir; cüzdanda gösterilir."}{" "}
-                    Strateji satın almak işlem emri vermez; geçmiş performans
-                    getiri garantisi değildir.
+                      ? "A demo copy needs no real payment or gas."
+                      : "Base Sepolia test USDC only. The token allowance and the payment need separate wallet approvals. Gas is not included in the copy price; your wallet shows it."}{" "}
+                    Buying a strategy places no trades; past performance does not guarantee returns.
                   </p>
                   {data?.mode === "testnet" && (
                     <Field>
                       <FieldLabel htmlFor="purchase-hash">
-                        Ödenmiş işlem hash’i (isteğe bağlı)
+                        Paid transaction hash (optional)
                       </FieldLabel>
                       <Input
                         id="purchase-hash"
@@ -2165,8 +2162,7 @@ export function Workspace({ page }: { page: string }) {
                         onChange={(e) => setPurchaseHash(e.target.value)}
                       />
                       <FieldDescription>
-                        Ödeme yaptıysan hash’i girerek erişimi senkronize et;
-                        tekrar ödeme gönderilmez.
+                        If you already paid, enter the hash to sync access; no second payment is sent.
                       </FieldDescription>
                     </Field>
                   )}
@@ -2180,18 +2176,18 @@ export function Workspace({ page }: { page: string }) {
                       <Copy data-icon="inline-start" />
                     )}
                     {purchased
-                      ? "Erişimi yeniden yükle"
+                      ? "Reload access"
                       : purchaseHash
-                        ? "Ödenmiş işlemi doğrula"
+                        ? "Verify paid transaction"
                         : data?.mode === "demo"
                           ? `Demo copy · ${formatUsdc(selected.price)} USDC`
-                          : `Ödemeyi onayla · ${formatUsdc(selected.price)} USDC`}
+                          : `Approve payment · ${formatUsdc(selected.price)} USDC`}
                   </Button>
                 </>
               )}
               {busy && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  İşlem devam ediyor…
+                  Processing…
                 </p>
               )}
               {error && (
@@ -2239,7 +2235,7 @@ function CreatorRevenue() {
     <Stat
       label="Total creator revenue"
       value={revenue ? `${formatUsdc(revenue)} USDC` : "—"}
-      detail="Hesabına ait tüm strateji kopyalamaları"
+      detail="All copies of your strategies"
       icon={<TrendingUp />}
     />
   );

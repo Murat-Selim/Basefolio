@@ -1,5 +1,6 @@
 import { createPublicClient, http, parseAbi, type Address } from "viem";
 import { baseSepolia } from "viem/chains";
+import { ConfigError } from "./errors";
 export const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as const;
 export const registryAbi = parseAbi([
   "function createStrategy(bytes32 metadataHash, uint256 price, address creator) returns (uint256)",
@@ -27,6 +28,6 @@ export function chainClient(): ChainClient { return injected.basefolioChainClien
 export function contractAddresses() {
   const registry = process.env.NEXT_PUBLIC_REGISTRY_ADDRESS as Address | undefined;
   const marketplace = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS as Address | undefined;
-  if(!registry || !marketplace || !/^0x[\da-fA-F]{40}$/.test(registry) || !/^0x[\da-fA-F]{40}$/.test(marketplace)) throw new Error("Testnet kontrat adresleri yapılandırılmadı.");
+  if(!registry || !marketplace || !/^0x[\da-fA-F]{40}$/.test(registry) || !/^0x[\da-fA-F]{40}$/.test(marketplace)) throw new ConfigError("Testnet contract addresses are not configured (NEXT_PUBLIC_REGISTRY_ADDRESS, NEXT_PUBLIC_MARKETPLACE_ADDRESS).");
   return {registry,marketplace};
 }
