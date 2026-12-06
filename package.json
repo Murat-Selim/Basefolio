@@ -22,6 +22,7 @@
     "e2e:verify": "node --env-file-if-exists=.env.local node_modules/hardhat/dist/src/cli.js run scripts/e2e-verify.ts"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@tanstack/react-query": "^5.90.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

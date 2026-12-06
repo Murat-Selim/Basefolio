@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import type { Client } from "@libsql/client";
 import type { State } from "../domain";
 import { seedState } from "../seed";
 import { ConfigError } from "../errors";
@@ -10,21 +11,70 @@ export function appMode(): "demo" | "testnet" {
   if (mode !== "demo" && mode !== "testnet") throw new ConfigError("APP_MODE must be demo or testnet.");
   return mode;
 }
-const globalStore = globalThis as unknown as { basefolioQueue?: Promise<unknown> };
+const globalStore = globalThis as unknown as { basefolioQueue?: Promise<unknown>; basefolioRemote?: Promise<Client> };
 
-// Serialize local requests; SQLite transactions protect the durable snapshot.
+// Storage: a hosted libSQL/Turso database when TURSO_DATABASE_URL is set (serverless hosts such as
+// Netlify or Vercel), otherwise a local SQLite file under DATA_DIR. Both keep one JSON snapshot per mode.
+// Requests in one process are serialized; across serverless instances the remote store uses
+// optimistic concurrency (a version column) and re-runs the action on conflict.
 export async function transact<T>(action: (state: State) => T | Promise<T>): Promise<T> {
-  const work = (globalStore.basefolioQueue ?? Promise.resolve()).then(async () => {
+  const work = (globalStore.basefolioQueue ?? Promise.resolve()).then(() =>
+    process.env.TURSO_DATABASE_URL ? remoteTransact(remoteClient(), appMode(), action) : localTransact(action));
+  globalStore.basefolioQueue = work.catch(() => undefined);
+  return work;
+}
+
+function remoteClient(): Promise<Client> {
+  globalStore.basefolioRemote ??= (async () => {
+    const url = process.env.TURSO_DATABASE_URL!;
+    // The web client needs no native binary, which suits serverless bundles; file: URLs (tests) need the Node client.
+    const { createClient } = url.startsWith("file:") ? await import("@libsql/client") : await import("@libsql/client/web");
+    return createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
+  })();
+  return globalStore.basefolioRemote;
+}
+
+const MAX_ATTEMPTS = 8;
+export async function remoteTransact<T>(clientPromise: Promise<Client>, mode: "demo" | "testnet", action: (state: State) => T | Promise<T>): Promise<T> {
+  let client: Client;
+  try {
+    client = await clientPromise;
+    await client.execute("CREATE TABLE IF NOT EXISTS app_state (mode TEXT PRIMARY KEY, data TEXT NOT NULL, version INTEGER NOT NULL)");
+  } catch (e) {
+    globalStore.basefolioRemote = undefined;
+    console.error("Remote storage unavailable", (e as Error).message);
+    throw new ConfigError("The Turso database is not reachable. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.");
+  }
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const row = (await client.execute({ sql: "SELECT data, version FROM app_state WHERE mode = ?", args: [mode] })).rows[0];
+    if (!row) {
+      // Concurrent first requests may both seed; only one insert wins and both re-read it.
+      await client.execute({ sql: "INSERT OR IGNORE INTO app_state (mode, data, version) VALUES (?, ?, 0)", args: [mode, JSON.stringify(seedState(mode === "demo"))] });
+      continue;
+    }
+    const state = JSON.parse(String(row.data)) as State;
+    const result = await action(state);
+    const update = await client.execute({ sql: "UPDATE app_state SET data = ?, version = version + 1 WHERE mode = ? AND version = ?", args: [JSON.stringify(state), mode, Number(row.version)] });
+    if (update.rowsAffected === 1) return result;
+    await new Promise(r => setTimeout(r, 20 + Math.random() * 80 * (attempt + 1)));
+  }
+  throw new Error("Storage stayed busy after several attempts.");
+}
+
+async function localTransact<T>(action: (state: State) => T | Promise<T>): Promise<T> {
+  {
     const dir = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR ?? ".data");
     const mode = appMode();
     let db: DatabaseSync;
     try {
       await mkdir(dir, { recursive: true });
+      // Loaded lazily so hosts without node:sqlite can still use the remote store.
+      const { DatabaseSync } = await import("node:sqlite");
       db = new DatabaseSync(path.join(dir, `${mode}.sqlite`));
       db.exec("PRAGMA user_version");
     } catch (e) {
       console.error("Storage unavailable", (e as NodeJS.ErrnoException).code ?? (e as Error).message);
-      throw new ConfigError("Server storage is not writable. Run Basefolio on a server with a persistent disk and set DATA_DIR to a writable directory; serverless hosts such as Vercel have no persistent disk.");
+      throw new ConfigError("Server storage is not writable. Run Basefolio on a server with a persistent disk and set DATA_DIR to a writable directory; serverless hosts such as Netlify or Vercel have no persistent disk; set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN there instead.");
     }
     try {
       db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
@@ -50,7 +100,5 @@ export async function transact<T>(action: (state: State) => T | Promise<T>): Pro
       if (db.isTransaction) db.exec("ROLLBACK");
       throw e;
     } finally { db.close(); }
-  });
-  globalStore.basefolioQueue = work.catch(() => undefined);
-  return work;
+  }
 }

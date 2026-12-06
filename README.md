@@ -105,9 +105,26 @@ Yanıt Zod ve deterministik validator ile doğrulanır; hatalı öneri yayımlan
 
 ## Barındırma (hosting)
 
-Basefolio durumu `DATA_DIR` altındaki bir SQLite dosyasında tutar. Bu yüzden **kalıcı ve yazılabilir diski olan bir sunucu** gerekir (kendi sunucun, VPS ya da kalıcı volume destekleyen bir platform). Vercel gibi serverless ortamlarda dosya sistemi salt okunur ve kalıcı değildir; bu durumda API `503` ve "Server storage is not writable…" mesajı döner. Cüzdan girişi de bu yüzden çalışmaz.
+Basefolio durumu iki yerden birinde tutar:
 
-Testnet modunda ayrıca şu ortam değişkenleri gerekir: `APP_MODE=testnet`, `NEXT_PUBLIC_REGISTRY_ADDRESS`, `NEXT_PUBLIC_MARKETPLACE_ADDRESS`, `REGISTRY_DEPLOY_BLOCK` ve gerekirse `APP_ORIGIN`. `NEXT_PUBLIC_` değerleri build sırasında gömülür; değiştirince yeniden build al. `.env.local` git'e girmez, bu değerler hosting panelinde ayrıca tanımlanmalı. `DEPLOYER_PRIVATE_KEY` uygulama sunucusuna konmamalı.
+- **Yerel SQLite dosyası** (`DATA_DIR`, varsayılan `.data`): kendi bilgisayarın veya kalıcı diski olan bir sunucu.
+- **Turso (barındırılan libSQL, SQLite uyumlu)**: `TURSO_DATABASE_URL` ayarlıysa kullanılır. Netlify ve Vercel gibi serverless ortamlarda bu gerekir; oralarda dosya sistemi kalıcı değildir ve Turso yoksa API `503` ve "Server storage is not writable…" mesajı döner.
+
+Turso tarafında tablo ilk istekte otomatik oluşur (mod başına bir satır). Aynı anda çalışan sunucu örnekleri çakışırsa güncelleme sürüm sütunuyla kontrol edilir ve işlem yeniden denenir; güncelleme kaybolmaz.
+
+### Netlify + Turso kurulumu
+
+1. turso.tech'te hesap aç ve bir veritabanı oluştur (panelden ya da CLI ile `turso db create basefolio`).
+2. Veritabanı URL'sini (`libsql://…`) ve bir erişim token'ı al (`turso db show basefolio --url`, `turso db tokens create basefolio`). Token gizlidir; sohbete veya repoya yazma.
+3. Netlify → Site configuration → Environment variables:
+   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
+   - `APP_MODE=testnet`
+   - `NEXT_PUBLIC_REGISTRY_ADDRESS`, `NEXT_PUBLIC_MARKETPLACE_ADDRESS`, `REGISTRY_DEPLOY_BLOCK` (değerler `deployments/base-sepolia.json` içinde)
+   - `APP_ORIGIN=https://<site-adın>.netlify.app`
+   - `NODE_VERSION=24`
+4. Yeniden deploy et (`NEXT_PUBLIC_` değerleri build sırasında gömülür).
+
+`DEPLOYER_PRIVATE_KEY` uygulama sunucusuna konmamalı. `.env.local` git'e girmez; bu değerler hosting panelinde ayrıca tanımlanmalı.
 
 ## Varlık listesi
 

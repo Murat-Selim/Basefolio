@@ -6,6 +6,7 @@ Kaynak: `basefolio_mvp_build_spec.md`. Bu dosya uygulama kodu veya ortam yapıla
 - Ürün: Basefolio — Create → Publish → Copy → Earn.
 - Roller: Creator, Copier, Platform.
 - Başlangıç: paper stock portfolios + Base testnet USDC settlement.
+- Depolama: SQLite. Yerelde `node:sqlite` dosyası (`DATA_DIR`); serverless hosting'te Turso/libSQL (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`). Her iki durumda mod başına tek JSON snapshot; Turso'da sürüm sütunuyla iyimser eşzamanlılık ve yeniden deneme.
 - Satın alma belirli strateji sürümüne erişim verir; yeni sürümler otomatik satın alınmış sayılmaz.
 - Kullanıcı fonları kullanıcının cüzdanında kalır; kullanıcı onayı olmadan trade yapılmaz.
 - Arena, Reward Box, leverage, perpetuals, cross-chain ve izinsiz otomatik trading MVP dışıdır.
