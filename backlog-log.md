@@ -100,3 +100,8 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Uzak depolama: `app_state(mode, data, version)`; okuma → işlem → `UPDATE … WHERE version = ?`; çakışmada en fazla 8 deneme. İlk istekte `INSERT OR IGNORE` ile seed. Bağlantı hatası `ConfigError` (503, ayar adlarıyla).
 - Doğrulama: `tests/store-remote.test.ts` (yerel libSQL dosyasıyla, ağ yok): iki ayrı istemciyle 6 eşzamanlı güncellemenin hiçbiri kaybolmuyor; modlar ayrı; hata veren işlem yazmıyor; API `TURSO_DATABASE_URL` ile çalışıyor; erişilemeyen URL'de 503. `npm test` 15 uygulama + 1 kontrat testi geçti; typecheck ve `next build` başarılı (build ilk denemede Next.js güvenlik uyarısıyla durdu, ikinci denemede geçti). Production build `next start` ile hem `file:` hem erişilemeyen `libsql://` URL'siyle denendi.
 - Denenmedi: gerçek Turso veritabanı ve Netlify deploy'u (kullanıcının hesap/token oluşturması gerekiyor).
+
+## 2026-12-06 — HOST-01 Turso bağlantı teşhisi
+- Kullanıcının Netlify sitesinde build geçti ama "The Turso database is not reachable…" mesajı çıktı. Mesaj sebebi ayırt etmiyordu.
+- `store.ts`: ortam değerlerinden tırnak/boşluk temizlenir; URL `libsql://`/`https://` ile başlamıyorsa ve token sunucuya ulaşmıyorsa (Netlify'da Functions kapsamı eksikse) bunu söyleyen 503. Bağlantı hatası `tursoProblem` ile sınıflanır: 401 token reddi, 403/salt-okur token, 404 veritabanı yok, host'a ulaşılamıyor. Mesajlar URL veya token içermez.
+- Doğrulama: `tests/store-remote.test.ts` eksik token, yanlış şema, tırnaklı/boşluklu değer, 401 dönen yerel sunucu ve sınıflandırma; mesajda token/URL olmadığı kontrol edildi. `npm test` 16 uygulama + 1 kontrat testi geçti, typecheck ve `next build` başarılı. Gerçek Turso/Netlify ile denenmedi.

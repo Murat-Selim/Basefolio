@@ -26,12 +26,31 @@ export async function transact<T>(action: (state: State) => T | Promise<T>): Pro
 
 function remoteClient(): Promise<Client> {
   globalStore.basefolioRemote ??= (async () => {
-    const url = process.env.TURSO_DATABASE_URL!;
+    // Pasted values often carry quotes or a trailing newline.
+    const clean = (v?: string) => v?.trim().replace(/^["']|["']$/g, "") || undefined;
+    const url = clean(process.env.TURSO_DATABASE_URL)!, authToken = clean(process.env.TURSO_AUTH_TOKEN);
+    if (!/^(libsql|https?|file):/i.test(url)) throw new ConfigError("TURSO_DATABASE_URL must start with libsql:// (copy the database URL from Turso).");
+    if (!authToken && !url.startsWith("file:"))
+      throw new ConfigError("TURSO_AUTH_TOKEN is not available to the server. In Netlify, check that the variable exists and that its scopes include Functions, then redeploy.");
     // The web client needs no native binary, which suits serverless bundles; file: URLs (tests) need the Node client.
     const { createClient } = url.startsWith("file:") ? await import("@libsql/client") : await import("@libsql/client/web");
-    return createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
+    return createClient({ url, authToken });
   })();
   return globalStore.basefolioRemote;
+}
+
+// Explains a failed connection without echoing the URL or token.
+export function tursoProblem(e: unknown): string {
+  const parts: { status?: number; code?: string; message?: string }[] = [];
+  for (let x = e as { cause?: unknown } | undefined, i = 0; x && i < 6; x = x.cause as { cause?: unknown } | undefined, i++) parts.push(x as never);
+  const text = parts.map(p => `${p.code ?? ""} ${p.message ?? ""}`).join(" ");
+  const status = parts.find(p => typeof p.status === "number")?.status ?? Number(/HTTP status (\d{3})/.exec(text)?.[1] ?? 0);
+  if (status === 401 || /unauthori[sz]ed|invalid token|jwt/i.test(text)) return "Turso rejected the token (HTTP 401). Create a new token for this database and update TURSO_AUTH_TOKEN.";
+  if (status === 403 || /read.?only|SQLITE_READONLY|forbidden/i.test(text)) return "The Turso token cannot write (HTTP 403 / read-only). Create a full-access token for this database.";
+  if (status === 404 || /not found/i.test(text)) return "Turso could not find this database (HTTP 404). Check TURSO_DATABASE_URL.";
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|fetch failed|ECONNREFUSED|ETIMEDOUT/i.test(text)) return "The Turso host could not be reached. Check TURSO_DATABASE_URL (it should look like libsql://<db>-<org>.turso.io).";
+  if (/URL_INVALID|Invalid URL|URL_SCHEME/i.test(text)) return "TURSO_DATABASE_URL is not a valid database URL.";
+  return `The Turso database is not reachable${status ? ` (HTTP ${status})` : ""}. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.`;
 }
 
 const MAX_ATTEMPTS = 8;
@@ -42,8 +61,9 @@ export async function remoteTransact<T>(clientPromise: Promise<Client>, mode: "d
     await client.execute("CREATE TABLE IF NOT EXISTS app_state (mode TEXT PRIMARY KEY, data TEXT NOT NULL, version INTEGER NOT NULL)");
   } catch (e) {
     globalStore.basefolioRemote = undefined;
+    if (e instanceof ConfigError) throw e;
     console.error("Remote storage unavailable", (e as Error).message);
-    throw new ConfigError("The Turso database is not reachable. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.");
+    throw new ConfigError(tursoProblem(e));
   }
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const row = (await client.execute({ sql: "SELECT data, version FROM app_state WHERE mode = ?", args: [mode] })).rows[0];
