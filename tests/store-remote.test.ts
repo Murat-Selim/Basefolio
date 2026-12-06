@@ -57,5 +57,8 @@ test("Turso errors are explained without secrets", () => {
   assert.match(tursoProblem({ message: "x", cause: { status: 403 } }), /cannot write/);
   assert.match(tursoProblem(new Error("Server returned HTTP status 404")), /could not find this database/);
   assert.match(tursoProblem(new Error("SQLITE_READONLY: attempt to write a readonly database")), /cannot write/);
-  assert.match(tursoProblem(new Error("boom")), /not reachable/);
+  assert.match(tursoProblem(new Error("boom")), /not reachable: boom/);
+  const leaky = tursoProblem({ message: "Server returned HTTP status 400", status: 400, cause: { message: "bad request for libsql://db-org.aws-us-east-2.turso.io with eyJhbGciOi.eyJzdWIi.sig" } });
+  assert.match(leaky, /HTTP 400\): bad request for \[url\] with \[token\]/);
+  assert.ok(!/turso\.io|eyJ/.test(leaky));
 });

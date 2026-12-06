@@ -50,7 +50,10 @@ export function tursoProblem(e: unknown): string {
   if (status === 404 || /not found/i.test(text)) return "Turso could not find this database (HTTP 404). Check TURSO_DATABASE_URL.";
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|fetch failed|ECONNREFUSED|ETIMEDOUT/i.test(text)) return "The Turso host could not be reached. Check TURSO_DATABASE_URL (it should look like libsql://<db>-<org>.turso.io).";
   if (/URL_INVALID|Invalid URL|URL_SCHEME/i.test(text)) return "TURSO_DATABASE_URL is not a valid database URL.";
-  return `The Turso database is not reachable${status ? ` (HTTP ${status})` : ""}. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.`;
+  // Turso's own explanation, with anything token- or URL-like removed.
+  const detail = parts.map(p => p.message ?? "").find(m => m && !/^Server returned HTTP status \d+$/.test(m)) ?? "";
+  const safe = detail.replace(/eyJ[\w-]*\.[\w-]*\.?[\w-]*/g, "[token]").replace(/\b(?:libsql|https?|wss?):\/\/\S+/gi, "[url]").replace(/\b[\w.-]+\.turso\.io\b/gi, "[host]").replace(/\s+/g, " ").trim().slice(0, 200);
+  return `The Turso database is not reachable${status ? ` (HTTP ${status})` : ""}${safe ? `: ${safe}` : ""}. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.`;
 }
 
 const MAX_ATTEMPTS = 8;
