@@ -106,3 +106,9 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - `store.ts`: ortam değerlerinden tırnak/boşluk temizlenir; URL `libsql://`/`https://` ile başlamıyorsa ve token sunucuya ulaşmıyorsa (Netlify'da Functions kapsamı eksikse) bunu söyleyen 503. Bağlantı hatası `tursoProblem` ile sınıflanır: 401 token reddi, 403/salt-okur token, 404 veritabanı yok, host'a ulaşılamıyor. Mesajlar URL veya token içermez.
 - Doğrulama: `tests/store-remote.test.ts` eksik token, yanlış şema, tırnaklı/boşluklu değer, 401 dönen yerel sunucu ve sınıflandırma; mesajda token/URL olmadığı kontrol edildi. `npm test` 16 uygulama + 1 kontrat testi geçti, typecheck ve `next build` başarılı. Gerçek Turso/Netlify ile denenmedi.
 - Ek (aynı gün): Netlify'da "not reachable (HTTP 400)" görüldü. Turso'nun kendi hata açıklaması artık mesaja ekleniyor; JWT benzeri token'lar, URL'ler ve `*.turso.io` host adları maskelenir. Test: sızıntı içeren örnek mesajda URL/token görünmüyor. 16 uygulama + 1 kontrat testi, build geçti.
+
+## 2026-12-06 — UI-04 cüzdan yeniden bağlanma
+- Netlify'da Turso bağlantısı çalıştı (cüzdanla giriş başarılı). Sonraki işlemde "Connect the wallet you signed in with…" hatası alındı; cüzdan bağlı görünse bile.
+- Sebep: `reconnectOnMount={false}` ve `write()` içinde render anındaki hook durumu kullanılıyordu. Sayfa yenilenince oturum çerezi kalıyor ama wagmi cüzdanı yeniden bağlamıyordu.
+- Düzeltme: `reconnectOnMount` açık; `write()` canlı bağlantıyı `wagmi/actions` (`getAccount`, `connect`, `switchChain`, `getWalletClient`) ile okuyor, gerekirse sessizce bağlanıyor. Cüzdandaki hesap oturumdaki hesaptan farklıysa iki adresi kısaltarak gösteren açık mesaj.
+- Doğrulama: typecheck, 16 uygulama + 1 kontrat testi, `next build` geçti; uygulama içi tarayıcıda sayfa konsol hatasız yüklendi. Cüzdan eklentisiyle işlem gönderme denenmedi (uygulama içi tarayıcıda eklenti yok).

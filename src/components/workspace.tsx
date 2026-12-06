@@ -6,9 +6,14 @@ import {
   useConnect,
   useDisconnect,
   useSignMessage,
-  useSwitchChain,
-  useWalletClient,
+  useConfig,
 } from "wagmi";
+import {
+  connect as connectWallet,
+  getAccount,
+  getWalletClient,
+  switchChain as switchWalletChain,
+} from "wagmi/actions";
 import { erc20Abi, type Address, type Hex } from "viem";
 import {
   ArrowUpRight,
@@ -778,8 +783,7 @@ export function Workspace({ page }: { page: string }) {
     connect = useConnect(),
     disconnect = useDisconnect(),
     sign = useSignMessage(),
-    switchChain = useSwitchChain(),
-    wallet = useWalletClient();
+    wagmiConfig = useConfig();
   const refresh = useCallback(async () => {
     const next = await api<Bootstrap>("bootstrap");
     setData(next);
@@ -843,25 +847,35 @@ export function Workspace({ page }: { page: string }) {
     functionName: string,
     args: readonly unknown[],
   ): Promise<Hex> {
-    if (account.chainId !== baseSepolia.id)
-      await switchChain.switchChainAsync({ chainId: baseSepolia.id });
-    if (
-      !wallet.data ||
-      !account.address ||
-      data?.user?.toLowerCase() !== account.address.toLowerCase()
-    )
-      throw new Error("Connect the wallet you signed in with and try again.");
+    // Read the live connection (not render-time hook state): after a reload the session cookie
+    // survives but the wallet may not be reconnected yet, so reconnect quietly here.
+    let current = getAccount(wagmiConfig);
+    if (!current.address) {
+      const connector = wagmiConfig.connectors[0];
+      if (!connector) throw new Error("No Ethereum wallet was found in this browser.");
+      await connectWallet(wagmiConfig, { connector });
+      current = getAccount(wagmiConfig);
+    }
+    if (!current.address || !data?.user) throw new Error("Connect your wallet and sign in again.");
+    if (current.address.toLowerCase() !== data.user.toLowerCase())
+      throw new Error(
+        `Your wallet is using ${short(current.address)}, but you signed in as ${short(data.user)}. Switch to that account in your wallet, or sign out and sign in with the current one.`,
+      );
+    if (current.chainId !== baseSepolia.id)
+      await switchWalletChain(wagmiConfig, { chainId: baseSepolia.id });
+    const walletClient = await getWalletClient(wagmiConfig, {
+      account: current.address,
+      chainId: baseSepolia.id,
+    });
     // Simulation catches chain errors before a wallet confirmation request.
     const simulation = await client.simulateContract({
       address,
       abi,
       functionName,
       args,
-      account: account.address,
+      account: current.address,
     } as Parameters<typeof client.simulateContract>[0]);
-    const refreshed = await wallet.refetch();
-    if (!refreshed.data) throw new Error("Could not refresh the wallet connection.");
-    const hash = await refreshed.data.writeContract(simulation.request);
+    const hash = await walletClient.writeContract(simulation.request);
     setNotice("Transaction sent. Waiting for onchain confirmation…");
     await client.waitForTransactionReceipt({ hash, confirmations: 2 });
     return hash;
