@@ -51,8 +51,10 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 - [x] I18N-01: Arayüz, API hata mesajları ve seed metinleri İngilizce; cüzdan hataları (eklenti yok, reddedildi, yanlış ağ, bekleyen istek, yetersiz ETH) anlaşılır mesajlara çevrildi. (Kullanıcı isteği, 2026-12-06.)
 - [x] CFG-01: Yazılamayan depolama ve eksik kontrat adresleri genel 500 yerine açık 503 yapılandırma hatası döner.
 - [x] HOST-01: Serverless barındırma için Turso (libSQL) depolaması; `TURSO_DATABASE_URL` yoksa yerel SQLite dosyası. Kullanıcı Turso'yu seçti (2026-12-06). Gerçek Turso + Netlify kurulumu kullanıcının hesap/token adımını bekliyor.
+- [ ] MAINNET-01: Base mainnet geçişi. Kod hazırlığı tamam; kontratlar 2026-12-12'de Base mainnet'e deploy edildi ve `contracts:check` geçti (adresler const.md). Kalan: hosting'de `APP_MODE=mainnet` + mainnet adresleri + `REGISTRY_DEPLOY_BLOCK` + yeniden build, iki cüzdanla küçük tutarlı gerçek satın alma ve `e2e:verify`, admin rolünün Safe'e devri, kontrat incelemesi, uyum kararı.
 - [ ] UPG-01: `next build`, Next.js 16.4.3 için bilinen güvenlik açığı uyarısı veriyor; sürüm yükseltmesini değerlendir.
 - Kanıt ve sınırlar: `reports/2026-10-31-initial-build.md`.
 
 ## MVP sonrası
+- [ ] WALLET-01 (askıda, mainnet kararına bağlı): Portföy, cüzdandaki gerçek tokenized stock bakiyelerini (Base mainnet, salt-okur) göstersin; kopyalanan strateji copier'ın mevcut hisselerine göre uyarlansın ve al/sat planı önerilsin (AI önerir, validator + kullanıcı onayı). Gerekenler: mainnet kapsam kararı, gerçek fiyat kaynağı (PRICE-01), kontrat denetimi, hukuki görüş.
 - [ ] V2-01: Portfolio Arena, RewardVault ve kazanılmış ödül claim deneyimi; ayrı kapsam değerlendirmesi gerekir.

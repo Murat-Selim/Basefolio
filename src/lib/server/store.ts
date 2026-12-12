@@ -6,11 +6,8 @@ import type { State } from "../domain";
 import { seedState } from "../seed";
 import { ConfigError } from "../errors";
 
-export function appMode(): "demo" | "testnet" {
-  const mode = process.env.APP_MODE ?? (process.env.NODE_ENV === "production" ? "testnet" : "demo");
-  if (mode !== "demo" && mode !== "testnet") throw new ConfigError("APP_MODE must be demo or testnet.");
-  return mode;
-}
+import { appMode, type AppMode } from "../network";
+export { appMode };
 const globalStore = globalThis as unknown as { basefolioQueue?: Promise<unknown>; basefolioRemote?: Promise<Client> };
 
 // Storage: a hosted libSQL/Turso database when TURSO_DATABASE_URL is set (serverless hosts such as
@@ -57,7 +54,7 @@ export function tursoProblem(e: unknown): string {
 }
 
 const MAX_ATTEMPTS = 8;
-export async function remoteTransact<T>(clientPromise: Promise<Client>, mode: "demo" | "testnet", action: (state: State) => T | Promise<T>): Promise<T> {
+export async function remoteTransact<T>(clientPromise: Promise<Client>, mode: AppMode, action: (state: State) => T | Promise<T>): Promise<T> {
   let client: Client;
   try {
     client = await clientPromise;

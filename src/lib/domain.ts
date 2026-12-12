@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PaperEvent } from "./paper";
+import type { AppMode } from "./network";
 
 // USDC plus the Coinbase tokenized stocks listed on Base (see src/lib/assets.ts). Order is stable; new tokens append.
 export const TOKENS = ["USDC", "NVDAc", "AAPLc", "MSFTc", "METAc", "GOOGLc", "AMZNc", "TSLAc", "MSTRc", "SNDKc", "SPCXc"] as const;
@@ -53,7 +54,7 @@ export interface Strategy {
   performance: { net: number; drawdown: number; days: number; sampleCopies: number; series: number[] } | null;
   createdAt: string;
 }
-export interface Purchase { id: string; user: string; strategyId: string; version: number; price: string; txHash?: `0x${string}`; mode: "demo" | "testnet"; createdAt: string }
+export interface Purchase { id: string; user: string; strategyId: string; version: number; price: string; txHash?: `0x${string}`; mode: AppMode; createdAt: string }
 export interface Portfolio { id: string; user: string; strategyId: string; version: number; allocation: Allocation; policy: Policy; amount: string; createdAt: string; events?: PaperEvent[] }
 export interface Session { token: string; user: string; expires: number }
 export interface Challenge { id: string; address: string; message: string; expires: number }

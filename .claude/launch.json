@@ -20,6 +20,16 @@
       ],
       "port": 3101,
       "url": "http://127.0.0.1:3101"
+    },
+    {
+      "name": "basefolio-mainnet-qa",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set APP_MODE=mainnet&& set DATA_DIR=C:\\Users\\murat\\AppData\\Local\\Temp\\claude\\s\\858302909352\\scratchpad\\mainnet-qa-data&& set TURSO_DATABASE_URL=file:C:/Users/murat/AppData/Local/Temp/claude/s/858302909352/scratchpad/mainnet-qa.db&& set BASE_RPC_URL=https://mainnet.base.org&& npx next dev --hostname 127.0.0.1 --port 3102"
+      ],
+      "port": 3102,
+      "url": "http://127.0.0.1:3102"
     }
   ]
 }

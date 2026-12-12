@@ -13,6 +13,9 @@ test("recipient addresses must be valid, non-zero and distinct", () => {
   assert.equal(parseRecipients("not-an-address", undefined).errors.length, 2);
   assert.equal(parseRecipients(a, b, a).warnings.length, 1, "deployer as platform is allowed but flagged");
   assert.equal(TARGETS["base-sepolia"].usdc, "0x036CbD53842c5426634e7929541eC2318f3dCF7e", "official Circle Base Sepolia USDC, never from env");
+  assert.equal(TARGETS["base-mainnet"].usdc, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "official Circle Base USDC, never from env");
+  assert.equal(TARGETS["base-mainnet"].chainId, 8453); assert.ok(TARGETS["base-mainnet"].realFunds && !TARGETS["base-sepolia"].realFunds);
+  assert.equal(parseRecipients(a, b, a, true).errors.length, 1, "on mainnet the deployer may not receive fees");
 });
 
 // In-process Hardhat chain (chain id 31337). This is a rehearsal, not a Base Sepolia run.
@@ -41,6 +44,16 @@ test("preflight, deploy and post-deploy checks against a local chain", async () 
     const poor = privateKeyToAccount(generatePrivateKey()).address;
     assert.ok((await preflight({ ...base, deployer: poor, target: pinned })).errors.some(e => /bakiyesi yetersiz/.test(e)));
     assert.ok((await preflight({ ...base, reward: platform, target: pinned })).errors.length > 0);
+    // Mainnet rules, rehearsed on the local chain id: explicit admin, fee recipients other than the deployer.
+    const real: Target = { ...pinned, realFunds: true };
+    assert.ok((await preflight({ ...base, target: real })).errors.some(e => /ADMIN_ADDRESS/.test(e)), "mainnet requires ADMIN_ADDRESS");
+    const eoaAdmin = await preflight({ ...base, target: real, admin: accounts[3] });
+    assert.deepEqual(eoaAdmin.errors, []); assert.ok(eoaAdmin.warnings.some(w => /EOA/.test(w)), "an EOA admin is flagged on mainnet");
+    assert.equal(eoaAdmin.admin?.toLowerCase(), accounts[3].toLowerCase());
+    assert.ok((await preflight({ ...base, target: real, admin: deployer })).warnings.some(w => /deployer ile aynı/.test(w)));
+    assert.ok((await preflight({ ...base, target: real, admin: accounts[3], platform: deployer })).errors.some(e => /mainnet/.test(e)));
+    assert.ok((await preflight({ ...base, target: real, admin: "0x0000000000000000000000000000000000000000" })).errors.some(e => /ADMIN_ADDRESS/.test(e)));
+    assert.match((await preflight({ ...base, target: TARGETS["base-mainnet"], admin: accounts[3] })).errors[0], /8453/);
     assert.equal(await client.getTransactionCount({ address: deployer }), 2, "preflight sends no transaction");
 
     const d = await deployPair({ client, wallet, target: pinned, registry, marketplace, usdc, platform, rewardPool: reward });
@@ -54,5 +67,11 @@ test("preflight, deploy and post-deploy checks against a local chain", async () 
     assert.ok((await checkDeployment({ ...check, registry: d.marketplace, marketplace: d.registry })).errors.length > 0);
     assert.ok((await checkDeployment({ ...check, target: { ...pinned, usdc: badUsdc } })).errors.some(e => /USDC adresi/.test(e)));
     assert.ok((await checkDeployment({ ...check, admin: platform })).errors.length === 2);
+    // A separate admin (e.g. a Safe) gets the roles; the deployer keeps none.
+    const separate = await deployPair({ client, wallet, target: pinned, registry, marketplace, usdc, platform, rewardPool: reward, admin: accounts[3] });
+    assert.equal(separate.admin?.toLowerCase(), accounts[3].toLowerCase());
+    const sepCheck = { client, target: pinned, registry: separate.registry, marketplace: separate.marketplace, platform, rewardPool: reward };
+    assert.deepEqual((await checkDeployment({ ...sepCheck, admin: accounts[3] })).errors, []);
+    assert.equal((await checkDeployment({ ...sepCheck, admin: deployer })).errors.length, 2, "the deployer is not admin");
   } finally { await connection.close(); }
 });

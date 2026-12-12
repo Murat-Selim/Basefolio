@@ -112,3 +112,28 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Sebep: `reconnectOnMount={false}` ve `write()` içinde render anındaki hook durumu kullanılıyordu. Sayfa yenilenince oturum çerezi kalıyor ama wagmi cüzdanı yeniden bağlamıyordu.
 - Düzeltme: `reconnectOnMount` açık; `write()` canlı bağlantıyı `wagmi/actions` (`getAccount`, `connect`, `switchChain`, `getWalletClient`) ile okuyor, gerekirse sessizce bağlanıyor. Cüzdandaki hesap oturumdaki hesaptan farklıysa iki adresi kısaltarak gösteren açık mesaj.
 - Doğrulama: typecheck, 16 uygulama + 1 kontrat testi, `next build` geçti; uygulama içi tarayıcıda sayfa konsol hatasız yüklendi. Cüzdan eklentisiyle işlem gönderme denenmedi (uygulama içi tarayıcıda eklenti yok).
+
+## 2026-12-06 — WALLET-01 askıya alındı
+- Kullanıcı isteği: portföy cüzdandaki hisse bakiyelerini göstersin, kopyalanan strateji copier'ın kendi hisselerine göre uyarlansın.
+- Hisse tokenları yalnızca Base mainnet'te var; kullanıcı mainnet'e geçince devam etmek üzere askıya aldı. Kod değişikliği yapılmadı.
+
+## 2026-12-12 — MAINNET-01 kod hazırlığı
+- Kullanıcı mainnet'e geçişi ve "Kod hazırlığına başla"yı seçti. Kapsam yalnızca kod: mainnet'e işlem gönderilmedi, ETH harcanmadı.
+- Base mainnet USDC adresi Circle'ın resmi listesinden alındı ve `mainnet.base.org` üzerinden salt-okur okundu: chain 8453, `USDC`, "USD Coin", 6 decimals.
+- `src/lib/network.ts`: `AppMode` (`demo`/`testnet`/`mainnet`), ağ tablosu (zincir, resmi USDC, explorer, RPC değişkeni), `appMode()` buraya taşındı (store yeniden dışa aktarır). `chain.ts`: `USDC` sabiti yerine `usdcAddress(mode)`; zincir istemcisi moda göre (demo'da `ConfigError`).
+- API: tüm `mode==="testnet"` kontrolleri `isOnchain(mode)`; giriş mesajındaki chain ID moda göre; hata metinleri ağdan bağımsız. Mainnet verisi ayrı (`mainnet.sqlite` / Turso `mainnet` satırı).
+- UI: wagmi iki ağı tanır; işlemler, okuma istemcisi, USDC, explorer linki ve metinler bootstrap'taki moda göre. Mainnet'te başlık "Base", rozet "Base mainnet · real USDC", satın alma metni ödemenin gerçek ve geri alınamaz olduğunu söyler.
+- Script'ler: `base-mainnet` hedefi (8453, resmi USDC, 5 onay, `realFunds`). Mainnet'te `ADMIN_ADDRESS` zorunlu (EOA/deployer ise uyarı), platform/reward pool deployer olamaz, `CONFIRM_MAINNET_DEPLOY=yes`, 20 sn iptal penceresi, kayıt üzerine yazılmaz. `deployPair` ayrı admin adresini destekler; `check-deployment` `ADMIN_ADDRESS`'i ve ağa göre beklenen `APP_MODE`'u kullanır.
+- `.env.example`: Alchemy anahtarlı RPC URL'si public RPC ile değiştirildi, `DEPLOY_NETWORK=Base Sepolia` geçersiz değeri `base-sepolia` yapıldı, `BASE_RPC_URL` ve `ADMIN_ADDRESS` eklendi. Anahtar git geçmişinde kalıyor; iptal kullanıcıya bağlı.
+- Doğrulama: yeni `tests/network.test.ts` (ağ tablosu, production varsayılanı testnet, mainnet'te 8453 giriş mesajı, demo giriş reddi, ayrı depolama) ve `tests/deploy.test.ts` mainnet kuralları (yerel zincir kimliğinde `realFunds` hedefiyle: zorunlu admin, EOA uyarısı, deployer alıcı reddi, ayrı admin ile deploy ve rol kontrolü). `npm test` 18 uygulama + 1 kontrat testi geçti; `npm run typecheck`, script'lerin ayrı `tsc --strict` kontrolü ve `next build` başarılı (build ilk denemede Next.js güvenlik uyarısıyla durdu, ikinci denemede geçti; UPG-01).
+- Uygulama içi tarayıcıda `APP_MODE=mainnet` (yerel libSQL dosyası, kontrat yok): başlıkta "Base", rozet "Base mainnet · real USDC · paper assets", strateji listesi boş, konsol hatası yok.
+- CLI (kullanıcı izniyle, işlem gönderilmedi): `DEPLOY_NETWORK=base-mainnet` deploy, `CONFIRM_MAINNET_DEPLOY` olmadan durdu. Salt-okur mainnet ön kontrolü `.env.local` ile çalıştı: tahmini maliyet ~0.000044 ETH (2x pay), deployer bakiyesi yeterli; beklenen iki hata: reward pool = deployer ve `ADMIN_ADDRESS` eksik.
+- Denenmedi: gerçek cüzdanla herhangi bir mainnet işlemi.
+- Rapor: `reports/2026-12-12-mainnet-prep.md`.
+
+## 2026-12-12 — MAINNET-01 Base mainnet deploy
+- Kullanıcı reward pool adresini değiştirdi ve `.env.local`'e `ADMIN_ADDRESS` ekledi (satır Claude tarafından boş eklendi, değeri kullanıcı yazdı). Salt-okur ön kontrol geçti; uyarılar: admin reward pool ile aynı, admin EOA. Uyarılar ve E2E-01'in yapılmamış olduğu kullanıcıya gösterildi; kullanıcı "Evet, deploy et" dedi.
+- `DEPLOY_NETWORK=base-mainnet CONFIRM_MAINNET_DEPLOY=yes npm run contracts:deploy`: StrategyRegistry `0x7799a57f0483183312c61e7d9e8734d9d5de7bd3` (tx `0x5a59f5f6…043d`, blok 69551314), StrategyMarketplace `0xd4fddb260a000c317fea2f8f3d758ba07b8a8aba` (tx `0xa7d6574a…02ee`, blok 69551326). Deploy sonrası doğrulama geçti; kayıt `deployments/base-mainnet.json`.
+- Ayrı doğrulama: `contracts:check` mainnet adresleriyle geçti (USDC, registry, platform, reward pool, admin rolü, deploy bloğu). Zincirde admin rolü `0x0422…10e7`'de, deployer'da yok (iki kontrat). Harcanan gas ~0.000009 ETH (bakiye 0.000141 → 0.000132 ETH).
+- `.env.local` değiştirilmedi (yerel uygulama testnet'te kalır). Hosting için mainnet değerleri kullanıcıya verildi.
+- Denenmedi: uygulamanın mainnet adresleriyle çalıştırılması, gerçek USDC satın alması.

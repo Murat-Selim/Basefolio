@@ -6,6 +6,7 @@ import { TOKENS, allocationSchema, policySchema, riskSchema, validateAllocation,
 import { ConfigError } from "@/lib/errors";
 import { metadataHash, versionHash } from "@/lib/hash";
 import { appMode, transact } from "@/lib/server/store";
+import { isOnchain, networkFor } from "@/lib/network";
 import { buyHoldings, dayDate, dayIndex, rebalance, valuate } from "@/lib/paper";
 import { chainClient, contractAddresses, marketplaceAbi, registryAbi } from "@/lib/chain";
 
@@ -16,7 +17,7 @@ function requireUser(req:NextRequest,s:State) {
   const token=req.cookies.get("bf-session")?.value;
   const session=s.sessions.find(x=>x.token===token && x.expires>Date.now());
   if(!session) throw new ApiError("Sign in first.",401);
-  if(appMode()==="testnet" && !isAddress(session.user)) throw new ApiError("Sign in again with your wallet for testnet.",401);
+  if(isOnchain(appMode()) && !isAddress(session.user)) throw new ApiError("Sign in again with your wallet.",401);
   return session.user;
 }
 function strategy(s:State,id:string) { const item=s.strategies.find(x=>x.id===id); if(!item) throw new ApiError("Strategy not found.",404); return item; }
@@ -61,7 +62,7 @@ async function onchainVersionFor(item:Strategy,hash:Hex) {
 }
 const SCAN_CHUNK=10000n, DEFAULT_SCAN=50000n;
 async function recoveryReport(s:State,user:string) {
-  if(!isAddress(user)) throw new ApiError("Sign in again with your wallet for testnet.",401);
+  if(!isAddress(user)) throw new ApiError("Sign in again with your wallet.",401);
   const {registry}=contractAddresses(), client=chainClient(), latest=await client.getBlockNumber();
   const configured=process.env.REGISTRY_DEPLOY_BLOCK;
   if(configured && !/^\d+$/.test(configured)) throw new ApiError("REGISTRY_DEPLOY_BLOCK must be a number.",500);
@@ -107,7 +108,7 @@ async function handle(req:NextRequest) {
       return { mode, user, strategies:s.strategies.map(x=>publicStrategy(x,s.purchases)), purchases:user?s.purchases.filter(x=>x.user===user):[], portfolios:user?s.portfolios.filter(x=>x.user===user).map(p=>withValuation(s,p)):[], paper:{simulated:true,day:paperDay(s),date:dayDate(paperDay(s)),offsetDays:mode==="demo"?s.paperOffsetDays ?? 0:0}, aiConfigured:!!process.env.AI_ENDPOINT };
     }
     if(req.method==="POST" && route==="auth/demo") {
-      if(mode!=="demo") throw new ApiError("Demo sign-in is disabled in testnet mode.",403);
+      if(mode!=="demo") throw new ApiError(`Demo sign-in is disabled in ${mode} mode.`,403);
       const role=z.enum(["creator","copier"]).parse(body.role);
       cookie=randomBytes(32).toString("hex"); const user=`demo:${role}`;
       s.sessions.push({token:cookie,user,expires:Date.now()+86400000}); return {user};
@@ -116,7 +117,7 @@ async function handle(req:NextRequest) {
       const address=z.string().refine(isAddress).parse(body.address).toLowerCase();
       if(s.challenges.length>=1000 || s.challenges.filter(c=>c.address===address).length>=5) throw new ApiError("Too many sign-in requests. Try again in a few minutes.",429);
       const id=randomBytes(24).toString("hex"), expires=Date.now()+300000;
-      const message=`Basefolio wallet sign-in\nOrigin: ${origin}\nAddress: ${address}\nChain ID: 84532\nNonce: ${id}\nExpires: ${new Date(expires).toISOString()}\nThis signature does not authorize a payment.`;
+      const message=`Basefolio wallet sign-in\nOrigin: ${origin}\nAddress: ${address}\nChain ID: ${networkFor(mode).chain.id}\nNonce: ${id}\nExpires: ${new Date(expires).toISOString()}\nThis signature does not authorize a payment.`;
       s.challenges.push({id,address,message,expires}); return {id,message};
     }
     if(req.method==="POST" && route==="auth/verify") {
@@ -134,7 +135,7 @@ async function handle(req:NextRequest) {
       return {revenue:purchases.reduce((sum,p)=>sum+splitFee(BigInt(p.price)).creator,0n).toString(),copies:purchases.length};
     }
     if(req.method==="GET" && route==="creator/recovery") {
-      if(mode!=="testnet") return {supported:false,orphans:[],drift:[]};
+      if(!isOnchain(mode)) return {supported:false,orphans:[],drift:[]};
       return recoveryReport(s,user);
     }
     if(req.method==="POST" && route==="draft") {
@@ -154,7 +155,7 @@ async function handle(req:NextRequest) {
       const input=publishSchema.parse(body), price=parseUsdc(input.price); if(price<=0n) throw new ApiError("Price must be greater than zero.");
       const errors=validateAllocation(input.allocation,{risk:input.risk,minUsdc:0,maxAsset:10000}); if(errors.length) throw new ApiError(errors.join(" "));
       const v:StrategyVersion={version:1,allocation:input.allocation,rules:input.rules,hash:versionHash(input.allocation,input.rules),createdAt:new Date().toISOString()};
-      if(mode==="testnet") {
+      if(isOnchain(mode)) {
         if(s.strategies.some(x=>x.chainId===input.chainId)) throw new ApiError("This onchain strategy is already registered.",409);
         const chain=await verifyVersion({chainId:input.chainId,creator:user},v); if(chain.price!==price) throw new ApiError("The onchain price does not match.");
         if(chain.metadataHash!==metadataHash(input)) throw new ApiError("Name, description, category or risk does not match the onchain record.");
@@ -188,7 +189,7 @@ async function handle(req:NextRequest) {
     if(action==="purchase") {
       if(s.purchases.some(p=>p.user===user && p.strategyId===item.id && p.version===n)) throw new ApiError("You already purchased this version.",409);
       let txHash:Hex|undefined, price=item.price;
-      if(mode==="testnet") {
+      if(isOnchain(mode)) {
         txHash=z.string().regex(/^0x[\da-fA-F]{64}$/).parse(body.txHash) as Hex;
         const {marketplace}=contractAddresses(), client=chainClient();
         const receipt=await client.getTransactionReceipt({hash:txHash});
@@ -203,17 +204,17 @@ async function handle(req:NextRequest) {
     }
     if(action==="sync") {
       if(item.creator!==user) throw new ApiError("Only the creator can sync.",403);
-      if(mode!=="testnet" || !item.chainId) throw new ApiError("Chain sync is only for testnet strategies.");
+      if(!isOnchain(mode) || !item.chainId) throw new ApiError("Chain sync is only for onchain strategies.");
       const {registry}=contractAddresses(), chain=await chainClient().readContract({address:registry,abi:registryAbi,functionName:"getStrategy",args:[BigInt(item.chainId)]});
       if(chain.creator.toLowerCase()!==user) throw new ApiError("The onchain creator does not match.",403);
       item.price=chain.price.toString(); return {price:item.price};
     }
     if(action==="price" || action==="version") {
       if(item.creator!==user) throw new ApiError("Only the creator can change this.",403);
-      if(action==="price") { const price=parseUsdc(z.string().parse(body.price)); if(price<=0n) throw new ApiError("Price must be positive."); if(mode==="testnet") { const chain=await verifyVersion(item,v); if(chain.price!==price) throw new ApiError("Update the price onchain first."); } item.price=price.toString(); return {ok:true}; }
+      if(action==="price") { const price=parseUsdc(z.string().parse(body.price)); if(price<=0n) throw new ApiError("Price must be positive."); if(isOnchain(mode)) { const chain=await verifyVersion(item,v); if(chain.price!==price) throw new ApiError("Update the price onchain first."); } item.price=price.toString(); return {ok:true}; }
       const allocation=allocationSchema.parse(body.allocation), rules=z.string().trim().min(5).max(1000).parse(body.rules);
       const errors=validateAllocation(allocation,{risk:item.risk,minUsdc:0,maxAsset:10000}); if(errors.length) throw new ApiError(errors.join(" "));
-      const hash=versionHash(allocation,rules), number=mode==="testnet" ? await onchainVersionFor(item,hash) : item.versions.at(-1)!.version+1;
+      const hash=versionHash(allocation,rules), number=isOnchain(mode) ? await onchainVersionFor(item,hash) : item.versions.at(-1)!.version+1;
       const next:StrategyVersion={version:number,allocation,rules,hash,createdAt:new Date().toISOString()};
       item.versions.push(next); item.versions.sort((a,b)=>a.version-b.version); return {version:next};
     }

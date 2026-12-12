@@ -1,20 +1,22 @@
 import { encodeDeployData, erc20Abi, getAddress, parseEventLogs, isAddress, parseAbi, zeroAddress, zeroHash, type Abi, type Address, type Hex, type PublicClient, type WalletClient } from "viem";
-import { USDC } from "../src/lib/chain";
+import { NETWORKS } from "../src/lib/network";
 
 // Shared by the deploy/preflight/check scripts and tests/deploy.test.ts.
 // Preflight and checks are read-only: they never send a transaction.
-export type Network = "base-sepolia" | "local";
-export interface Target { network: Network; chainId: number; confirmations: number; usdc?: Address }
+export type Network = "base-sepolia" | "base-mainnet" | "local";
+// realFunds: mainnet rules apply (stricter recipient/admin checks, separate confirmation).
+export interface Target { network: Network; chainId: number; confirmations: number; usdc?: Address; realFunds?: boolean }
 export const TARGETS: Record<Network, Target> = {
-  // Circle's official Base Sepolia USDC (verified in PAY-04; see const.md). Never taken from env.
-  "base-sepolia": { network: "base-sepolia", chainId: 84532, confirmations: 2, usdc: USDC },
+  // Circle's official USDC per network (src/lib/network.ts; see const.md). Never taken from env.
+  "base-sepolia": { network: "base-sepolia", chainId: 84532, confirmations: 2, usdc: NETWORKS.testnet.usdc },
+  "base-mainnet": { network: "base-mainnet", chainId: 8453, confirmations: 5, usdc: NETWORKS.mainnet.usdc, realFunds: true },
   // Local Hardhat node rehearsal: a fresh MockUSDC is deployed instead.
   local: { network: "local", chainId: 31337, confirmations: 1 },
 };
 export interface Artifact { abi: Abi; bytecode: Hex }
 export interface Report { errors: string[]; warnings: string[] }
 export interface Deployment {
-  network: Network; chainId: number; deployer: Address; usdc: Address; platform: Address; rewardPool: Address;
+  network: Network; chainId: number; deployer: Address; admin?: Address; usdc: Address; platform: Address; rewardPool: Address;
   registry: Address; marketplace: Address; registryDeployBlock: string; registryTx: Hex; marketplaceTx: Hex; deployedAt: string;
 }
 
@@ -26,7 +28,7 @@ const checkAbi = parseAbi([
 ]);
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-export function parseRecipients(platform?: string, reward?: string, deployer?: Address): Report & { platform?: Address; rewardPool?: Address } {
+export function parseRecipients(platform?: string, reward?: string, deployer?: Address, realFunds = false): Report & { platform?: Address; rewardPool?: Address } {
   const r: Report = { errors: [], warnings: [] };
   const valid = (v: string | undefined, name: string) => {
     if (!v || !isAddress(v)) { r.errors.push(`${name} geçerli bir adres değil.`); return undefined; }
@@ -36,7 +38,11 @@ export function parseRecipients(platform?: string, reward?: string, deployer?: A
   const platformAddr = valid(platform, "PLATFORM_ADDRESS"), rewardAddr = valid(reward, "REWARD_POOL_ADDRESS");
   if (platformAddr && rewardAddr && same(platformAddr, rewardAddr)) r.errors.push("PLATFORM_ADDRESS ve REWARD_POOL_ADDRESS farklı olmalı; aksi halde %10/%5 payları ayırt edilemez.");
   for (const [a, n] of [[platformAddr, "PLATFORM_ADDRESS"], [rewardAddr, "REWARD_POOL_ADDRESS"]] as const)
-    if (a && deployer && same(a, deployer)) r.warnings.push(`${n} deployer adresiyle aynı. Testnet için çalışır, ancak payları ayrı izlemek zorlaşır.`);
+    if (a && deployer && same(a, deployer)) {
+      // On mainnet the deployer key lives on the deploy machine; real fee income must not land there.
+      if (realFunds) r.errors.push(`${n} deployer adresiyle aynı olamaz (mainnet): gerçek gelir deploy anahtarının cüzdanında birikir.`);
+      else r.warnings.push(`${n} deployer adresiyle aynı. Testnet için çalışır, ancak payları ayrı izlemek zorlaşır.`);
+    }
   return { ...r, platform: platformAddr, rewardPool: rewardAddr };
 }
 
@@ -51,25 +57,42 @@ async function checkUsdc(client: PublicClient, usdc: Address, r: Report) {
 }
 
 // Read-only: chain id, USDC contract, recipients and whether the deployer can pay for both deployments.
-export async function preflight(o: { client: PublicClient; target: Target; deployer: Address; platform?: string; reward?: string; registry: Artifact; marketplace: Artifact; usdc?: Address }) {
-  const rec = parseRecipients(o.platform, o.reward, o.deployer);
-  const r: Report & { estimatedCost?: bigint; balance?: bigint } = { errors: [...rec.errors], warnings: [...rec.warnings] };
+// admin: who gets DEFAULT_ADMIN_ROLE (pause, roles). Defaults to the deployer; on mainnet it must be set explicitly.
+export async function preflight(o: { client: PublicClient; target: Target; deployer: Address; platform?: string; reward?: string; admin?: string; registry: Artifact; marketplace: Artifact; usdc?: Address }) {
+  const rec = parseRecipients(o.platform, o.reward, o.deployer, o.target.realFunds);
+  const r: Report & { estimatedCost?: bigint; balance?: bigint; admin?: Address } = { errors: [...rec.errors], warnings: [...rec.warnings] };
   const chainId = await o.client.getChainId();
   if (chainId !== o.target.chainId) { r.errors.push(`Ağ ${chainId}; ${o.target.network} için ${o.target.chainId} bekleniyordu.`); return r; }
+  r.admin = await checkAdmin(o.client, o.target, o.deployer, o.admin, rec, r);
   const usdc = o.target.usdc ?? o.usdc;
   if (usdc) await checkUsdc(o.client, usdc, r);
   const [balance, gasPrice, gasRegistry] = await Promise.all([
     o.client.getBalance({ address: o.deployer }), o.client.getGasPrice(),
-    o.client.estimateGas({ account: o.deployer, data: deployData(o.registry, [o.deployer]) }),
+    o.client.estimateGas({ account: o.deployer, data: deployData(o.registry, [r.admin ?? o.deployer]) }),
   ]);
   // The marketplace constructor reads USDC decimals; without a USDC yet (local) use a fixed upper bound.
   const gasMarket = usdc && !r.errors.length
-    ? await o.client.estimateGas({ account: o.deployer, data: deployData(o.marketplace, [usdc, o.deployer, rec.platform ?? o.deployer, rec.rewardPool ?? o.deployer, o.deployer]) })
+    ? await o.client.estimateGas({ account: o.deployer, data: deployData(o.marketplace, [usdc, o.deployer, rec.platform ?? o.deployer, rec.rewardPool ?? o.deployer, r.admin ?? o.deployer]) })
     : 3_000_000n;
   // 2x margin for gas price movement between preflight and inclusion.
   r.estimatedCost = (gasRegistry + gasMarket) * gasPrice * 2n; r.balance = balance;
   if (balance < r.estimatedCost) r.errors.push(`Deployer bakiyesi yetersiz: ${balance} wei var, tahmini ${r.estimatedCost} wei gerekli (2x pay dahil).`);
   return r;
+}
+
+async function checkAdmin(client: PublicClient, target: Target, deployer: Address, admin: string | undefined, rec: { platform?: Address; rewardPool?: Address }, r: Report): Promise<Address | undefined> {
+  if (!admin) {
+    if (target.realFunds) r.errors.push("ADMIN_ADDRESS mainnet'te zorunlu (tercihen bir Safe multisig); admin rolü pause ve rol yönetimini kontrol eder.");
+    return deployer;
+  }
+  if (!isAddress(admin) || same(admin, zeroAddress)) { r.errors.push("ADMIN_ADDRESS geçerli ve sıfırdan farklı bir adres olmalı."); return undefined; }
+  const a = getAddress(admin);
+  if (same(a, rec.platform) || same(a, rec.rewardPool)) r.warnings.push("ADMIN_ADDRESS platform veya reward pool adresiyle aynı.");
+  if (target.realFunds) {
+    if (same(a, deployer)) r.warnings.push("ADMIN_ADDRESS deployer ile aynı: admin rolü deploy makinesindeki tek bir anahtarda kalır. Mainnet için Safe multisig önerilir.");
+    else if (!(await client.getCode({ address: a }))) r.warnings.push("ADMIN_ADDRESS bir kontrat değil (EOA). Mainnet için Safe multisig önerilir.");
+  }
+  return a;
 }
 
 function deployData(a: Artifact, args: unknown[]): Hex { return encodeDeployData({ abi: a.abi, bytecode: a.bytecode, args }); }
@@ -110,8 +133,8 @@ export async function checkDeployment(o: { client: PublicClient; target: Target;
 }
 
 // Sends transactions. Callers must run preflight first and stop on any error.
-export async function deployPair(o: { client: PublicClient; wallet: WalletClient; target: Target; registry: Artifact; marketplace: Artifact; usdc: Address; platform: Address; rewardPool: Address; log?: (s: string) => void }): Promise<Deployment> {
-  const account = o.wallet.account!;
+export async function deployPair(o: { client: PublicClient; wallet: WalletClient; target: Target; registry: Artifact; marketplace: Artifact; usdc: Address; platform: Address; rewardPool: Address; admin?: Address; log?: (s: string) => void }): Promise<Deployment> {
+  const account = o.wallet.account!, admin = o.admin ?? account.address;
   async function send(a: Artifact, args: unknown[], name: string) {
     const hash = await o.wallet.deployContract({ abi: a.abi, bytecode: a.bytecode, args, account, chain: o.wallet.chain ?? null });
     o.log?.(`${name} gönderildi: ${hash}`);
@@ -120,10 +143,10 @@ export async function deployPair(o: { client: PublicClient; wallet: WalletClient
     o.log?.(`${name}: ${receipt.contractAddress} (blok ${receipt.blockNumber})`);
     return { address: receipt.contractAddress, hash, block: receipt.blockNumber };
   }
-  const reg = await send(o.registry, [account.address], "StrategyRegistry");
-  const market = await send(o.marketplace, [o.usdc, reg.address, o.platform, o.rewardPool, account.address], "StrategyMarketplace");
+  const reg = await send(o.registry, [admin], "StrategyRegistry");
+  const market = await send(o.marketplace, [o.usdc, reg.address, o.platform, o.rewardPool, admin], "StrategyMarketplace");
   return {
-    network: o.target.network, chainId: o.target.chainId, deployer: account.address, usdc: o.usdc, platform: o.platform, rewardPool: o.rewardPool,
+    network: o.target.network, chainId: o.target.chainId, deployer: account.address, admin, usdc: o.usdc, platform: o.platform, rewardPool: o.rewardPool,
     registry: reg.address, marketplace: market.address, registryDeployBlock: reg.block.toString(), registryTx: reg.hash, marketplaceTx: market.hash, deployedAt: new Date().toISOString(),
   };
 }

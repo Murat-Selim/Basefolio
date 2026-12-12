@@ -101,16 +101,16 @@ import {
   type Portfolio,
   type StrategyVersion,
 } from "@/lib/domain";
-import { USDC, registryAbi, marketplaceAbi } from "@/lib/chain";
+import { registryAbi, marketplaceAbi } from "@/lib/chain";
+import { NETWORKS, networkFor, type AppMode, type NetworkInfo } from "@/lib/network";
 import { metadataHash, versionHash } from "@/lib/hash";
 import { dayDate, type Valuation } from "@/lib/paper";
 import { STOCKS, tokenName } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 import { createPublicClient, http, decodeEventLog } from "viem";
-import { baseSepolia } from "viem/chains";
 
 type Bootstrap = {
-  mode: "demo" | "testnet";
+  mode: AppMode;
   user: string | null;
   strategies: PublicStrategy[];
   purchases: Purchase[];
@@ -140,9 +140,14 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!r.ok) throw new Error(data.error ?? "The request could not be completed.");
   return data;
 }
-const client = createPublicClient({ chain: baseSepolia, transport: http() });
+// One read client per network; the component picks the one matching the server's APP_MODE.
+const readClients = {
+  testnet: createPublicClient({ chain: NETWORKS.testnet.chain, transport: http() }),
+  mainnet: createPublicClient({ chain: NETWORKS.mainnet.chain, transport: http() }),
+};
+const readClient = (net: NetworkInfo) => (net.realFunds ? readClients.mainnet : readClients.testnet) as typeof readClients.testnet;
 // Wallet libraries throw technical errors; show the user what to do instead.
-function walletErrorMessage(e: unknown): string {
+function walletErrorMessage(e: unknown, net: NetworkInfo = NETWORKS.testnet): string {
   const chain: { name?: string; code?: number; shortMessage?: string; message?: string }[] = [];
   for (let x = e as { cause?: unknown } | undefined, i = 0; x && i < 6; x = x.cause as { cause?: unknown } | undefined, i++) chain.push(x as never);
   const has = (test: (x: (typeof chain)[number]) => boolean) => chain.some(test);
@@ -153,9 +158,9 @@ function walletErrorMessage(e: unknown): string {
   if (has((x) => x.code === -32002 || /already pending/i.test(x.message ?? "")))
     return "Your wallet already has a pending request. Open the wallet extension and finish or dismiss it.";
   if (has((x) => x.name === "SwitchChainError" || x.code === 4902 || /chain/i.test(x.name ?? "")))
-    return "Switch your wallet to Base Sepolia (chain ID 84532) and try again.";
+    return `Switch your wallet to ${net.name} (chain ID ${net.chain.id}) and try again.`;
   if (has((x) => /insufficient funds/i.test(x.message ?? "")))
-    return "Not enough Base Sepolia ETH in this wallet to pay for gas.";
+    return `Not enough ${net.name} ETH in this wallet to pay for gas.`;
   const first = chain[0];
   return first?.shortMessage ?? (e instanceof Error ? e.message : "The action failed.");
 }
@@ -745,6 +750,10 @@ export function Workspace({ page }: { page: string }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  // The server's APP_MODE decides the network; demo mode has no chain and shows the testnet name.
+  const net = networkFor(data?.mode ?? "testnet"),
+    onchain = !!data && data.mode !== "demo",
+    client = readClient(net);
   const [walletOpen, setWalletOpen] = useState(false),
     [selected, setSelected] = useState<PublicStrategy | null>(null),
     [version, setVersion] = useState(1),
@@ -798,7 +807,7 @@ export function Workspace({ page }: { page: string }) {
     try {
       await work();
     } catch (e) {
-      setError(walletErrorMessage(e));
+      setError(walletErrorMessage(e, net));
     } finally {
       setBusy(false);
     }
@@ -861,11 +870,11 @@ export function Workspace({ page }: { page: string }) {
       throw new Error(
         `Your wallet is using ${short(current.address)}, but you signed in as ${short(data.user)}. Switch to that account in your wallet, or sign out and sign in with the current one.`,
       );
-    if (current.chainId !== baseSepolia.id)
-      await switchWalletChain(wagmiConfig, { chainId: baseSepolia.id });
+    if (current.chainId !== net.chain.id)
+      await switchWalletChain(wagmiConfig, { chainId: net.chain.id });
     const walletClient = await getWalletClient(wagmiConfig, {
       account: current.address,
-      chainId: baseSepolia.id,
+      chainId: net.chain.id,
     });
     // Simulation catches chain errors before a wallet confirmation request.
     const simulation = await client.simulateContract({
@@ -884,7 +893,7 @@ export function Workspace({ page }: { page: string }) {
     const registry = process.env.NEXT_PUBLIC_REGISTRY_ADDRESS as Address,
       marketplace = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS as Address;
     if (!registry || !marketplace)
-      throw new Error("Testnet contracts are not configured yet.");
+      throw new Error("Contracts are not configured yet.");
     return { registry, marketplace };
   }
   async function openStrategy(item: PublicStrategy, n = item.latestVersion) {
@@ -924,18 +933,18 @@ export function Workspace({ page }: { page: string }) {
       let txHash: Hex | undefined = purchaseHash
         ? (purchaseHash as Hex)
         : undefined;
-      if (data?.mode === "testnet" && !txHash) {
+      if (onchain && !txHash) {
         if (!selected.chainId)
           throw new Error("This strategy is not published onchain yet.");
         const { marketplace } = addresses();
         const allowance = await client.readContract({
-          address: USDC,
+          address: net.usdc,
           abi: erc20Abi,
           functionName: "allowance",
           args: [account.address!, marketplace],
         });
         if (allowance < BigInt(selected.price))
-          await write(USDC, erc20Abi, "approve", [
+          await write(net.usdc, erc20Abi, "approve", [
             marketplace,
             BigInt(selected.price),
           ]);
@@ -967,7 +976,7 @@ export function Workspace({ page }: { page: string }) {
       setNotice(
         data?.mode === "demo"
           ? "Demo copy complete. No real payment was made."
-          : "Testnet payment verified. You now have access to this version.",
+          : `${net.name} payment verified. You now have access to this version.`,
       );
     });
   }
@@ -979,7 +988,7 @@ export function Workspace({ page }: { page: string }) {
       const units = parseUsdc(price);
       if (units <= 0n) throw new Error("Enter a positive price.");
       let chainId: string | undefined;
-      if (data?.mode === "testnet") {
+      if (onchain) {
         const { registry } = addresses();
         // Keep the plaintext locally until the backend confirms: chain only stores hashes.
         const pending: PendingPublish = {
@@ -1111,7 +1120,7 @@ export function Workspace({ page }: { page: string }) {
           <div className="flex items-center gap-3">
             <span className="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
               <span className="size-1.5 rounded-full bg-success" />
-              Base Sepolia
+              {data ? net.name : "…"}
             </span>
             <Button
               variant={user ? "outline" : "default"}
@@ -1139,7 +1148,9 @@ export function Workspace({ page }: { page: string }) {
           <Badge variant="outline">
             {!data ? "Loading workspace…" : data.mode === "demo"
               ? "Demo workspace · paper assets"
-              : "Testnet · paper assets"}
+              : net.realFunds
+                ? "Base mainnet · real USDC · paper assets"
+                : "Testnet · paper assets"}
           </Badge>
         </div>
         {error && (
@@ -1358,7 +1369,7 @@ export function Workspace({ page }: { page: string }) {
                           {s.copies}{" "}
                           {data?.mode === "demo"
                             ? "demo copies"
-                            : "testnet copies"}
+                            : "onchain copies"}
                         </span>
                         <span>
                           {s.performance
@@ -1601,7 +1612,7 @@ export function Workspace({ page }: { page: string }) {
                   Publishing does not execute any portfolio trade.{" "}
                   {data?.mode === "demo"
                     ? "A demo publish is saved only to this local workspace."
-                    : "A testnet publish asks you to approve the registry and version transactions in your wallet."}
+                    : `Publishing on ${net.name} asks you to approve the registry and version transactions in your wallet${net.realFunds ? " and costs real ETH for gas" : ""}.`}
                 </p>
               </CardContent>
               <CardFooter>
@@ -1655,7 +1666,7 @@ export function Workspace({ page }: { page: string }) {
                             className="mt-3 flex items-center gap-2 text-sm text-primary"
                             target="_blank"
                             rel="noreferrer"
-                            href={`https://sepolia.basescan.org/tx/${p.txHash}`}
+                            href={`${networkFor(p.mode).explorer}/tx/${p.txHash}`}
                           >
                             View transaction
                             <ExternalLink className="size-3" />
@@ -1696,7 +1707,7 @@ export function Workspace({ page }: { page: string }) {
               />
               <CreatorRevenue />
             </div>
-            {data?.mode === "testnet" && (
+            {onchain && (
               <RecoveryPanel
                 user={user}
                 busy={busy}
@@ -1838,7 +1849,7 @@ export function Workspace({ page }: { page: string }) {
             Paper assets ·{" "}
             {data?.mode === "demo"
               ? "No real payments"
-              : "Base Sepolia settlement"}
+              : `${net.name} settlement`}
           </span>
         </footer>
       </main>
@@ -1919,7 +1930,7 @@ export function Workspace({ page }: { page: string }) {
             <DialogTitle>{selected?.name}</DialogTitle>
             <DialogDescription>
               @{selected?.creatorName} · {selected?.risk} ·{" "}
-              {data?.mode === "demo" ? "Demo" : "Testnet"}
+              {data?.mode === "demo" ? "Demo" : net.realFunds ? "Mainnet" : "Testnet"}
             </DialogDescription>
           </DialogHeader>
           {selected && (
@@ -1973,7 +1984,7 @@ export function Workspace({ page }: { page: string }) {
                         disabled={busy}
                         onClick={() =>
                           run(async () => {
-                            if (data?.mode === "testnet")
+                            if (onchain)
                               await write(
                                 addresses().registry,
                                 registryAbi,
@@ -2012,7 +2023,7 @@ export function Workspace({ page }: { page: string }) {
                         onClick={() =>
                           run(async () => {
                             const versionKey = `bf-version:${data?.user}:${selected.id}`;
-                            if (data?.mode === "testnet") {
+                            if (onchain) {
                               localStorage.setItem(
                                 versionKey,
                                 JSON.stringify({
@@ -2161,10 +2172,12 @@ export function Workspace({ page }: { page: string }) {
                   <p className="text-xs leading-5 text-muted-foreground">
                     {data?.mode === "demo"
                       ? "A demo copy needs no real payment or gas."
-                      : "Base Sepolia test USDC only. The token allowance and the payment need separate wallet approvals. Gas is not included in the copy price; your wallet shows it."}{" "}
+                      : net.realFunds
+                        ? "This is a real USDC payment on Base mainnet and cannot be reversed. The token allowance and the payment need separate wallet approvals. Gas is not included in the copy price; your wallet shows it."
+                        : "Base Sepolia test USDC only. The token allowance and the payment need separate wallet approvals. Gas is not included in the copy price; your wallet shows it."}{" "}
                     Buying a strategy places no trades; past performance does not guarantee returns.
                   </p>
-                  {data?.mode === "testnet" && (
+                  {onchain && (
                     <Field>
                       <FieldLabel htmlFor="purchase-hash">
                         Paid transaction hash (optional)

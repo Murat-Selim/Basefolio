@@ -53,7 +53,7 @@ Kontrat testleri atomic transfer/erişim, %85/%10/%5 split, yuvarlama, ikinci ö
 
 ## Base Sepolia yapılandırması
 
-Yerel demo tamamdır; **gerçek iki cüzdanlı testnet kabulü henüz yapılmadı**. Önce yalnızca test için ayrılmış cüzdan ve test fonları hazırla. Mainnet desteklenmez.
+Yerel demo tamamdır; **gerçek iki cüzdanlı testnet kabulü henüz yapılmadı**. Önce yalnızca test için ayrılmış cüzdan ve test fonları hazırla. Mainnet için aşağıdaki **Base mainnet hazırlığı** bölümüne bak; mainnet'e henüz deploy edilmedi.
 
 - Ağ: Base Sepolia, chain ID `84532`.
 - Resmi Circle USDC: `0x036CbD53842c5426634e7929541eC2318f3dCF7e`.
@@ -87,6 +87,24 @@ npm run contracts:check
 Creator EOA cüzdanıyla giriş yapıp registry/sürüm işlemlerini onaylar. Copier ayrı EOA ile USDC allowance ve purchase işlemini onaylar. Ödeme sırasında beklenen fiyat korunur. Backend, marketplace adresinden gelen başarılı `CopyPurchased` event'ini, cüzdan/strateji/sürüm eşleşmesini ve iki blok onayını doğrular. Ücretli ayrıntı erişiminde `hasAccess` yeniden okunur.
 
 Ödeme zincirde tamamlanıp API isteği başarısız olursa işlem hash'i tarayıcıda korunur. Ayrıntı penceresindeki hash alanıyla yeniden ödeme yapmadan erişimi senkronize edebilirsin. Creator yayını birden fazla zincir işlemi içerir; yarıda kalan yayınlar Creator Dashboard'daki kurtarma panelinden tamamlanır.
+
+## Base mainnet hazırlığı
+
+Kontratlar 2026-12-12'de Base mainnet'e deploy edildi (`deployments/base-mainnet.json`, adresler `const.md`); **uygulama henüz mainnet adresleriyle yayına alınmadı ve gerçek parayla hiçbir akış denenmedi.** Mainnet yalnızca `APP_MODE=mainnet` ile açılır; production varsayılanı `testnet` kalır.
+
+- Ağ: Base, chain ID `8453`. Resmi Circle USDC: `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` (Circle listesinden ve zincirde `USDC`/6 decimals olarak doğrulandı). Ağ bilgileri tek yerde: `src/lib/network.ts`.
+- Uygulama: `APP_MODE=mainnet` ayrı veri kullanır (`.data/mainnet.sqlite` veya Turso'da `mainnet` satırı); demo ve testnet verisi taşınmaz. Cüzdan girişi mesajı chain ID `8453` içerir, işlemler Base'de gönderilir, satın alma ekranı ödemenin gerçek ve geri alınamaz olduğunu söyler. RPC: `BASE_RPC_URL` (boşsa `https://mainnet.base.org`).
+- Deploy `DEPLOY_NETWORK=base-mainnet` ile seçilir. Testnet kurallarına ek olarak: `ADMIN_ADDRESS` zorunludur (tercihen Safe multisig; EOA veya deployer ise uyarı), platform ve reward pool deployer ile aynı olamaz, deploy `CONFIRM_MAINNET_DEPLOY=yes` ister, gönderimden önce özeti gösterip 20 saniye bekler (Ctrl+C ile durdurulur), 5 blok onayı bekler ve `deployments/base-mainnet.json` varsa çalışmaz.
+
+```powershell
+$env:DEPLOY_NETWORK="base-mainnet"; npm run contracts:preflight
+```
+
+```powershell
+$env:DEPLOY_NETWORK="base-mainnet"; $env:CONFIRM_MAINNET_DEPLOY="yes"; npm run contracts:deploy
+```
+
+Mainnet deploy'u öncesi: testnet E2E-01 kabulü, yeni (testnet'te kullanılmamış) deployer cüzdanı, ayrı platform/reward pool/admin adresleri, kontrat incelemesi ve uyum değerlendirmesi. Uygulama ortamında `NEXT_PUBLIC_REGISTRY_ADDRESS` / `NEXT_PUBLIC_MARKETPLACE_ADDRESS` mainnet adresleriyle değiştirilmeli ve yeniden build alınmalıdır; testnet adresleriyle `APP_MODE=mainnet` çalışmaz.
 
 ## AI adapter
 
@@ -138,4 +156,4 @@ Stratejiler USDC ile Coinbase'in Base üzerinde ihraç ettiği 10 tokenized stoc
 - Paper değerleme deterministik **simüle fiyat beslemesi** kullanır (`src/lib/paper.ts`); gerçek piyasa fiyatı, canlı getiri veya likidite değildir. Rebalance paper işlemidir; gas/DEX ücreti modellenmez. Demo simülasyon saati demo veritabanında ortaktır.
 - Strategy Detail şu an Discover içindeki erişilebilir dialog'dur; bağımsız paylaşılabilir ayrıntı rotası yoktur.
 - SQLite snapshot repository MVP içindir; tablo bazlı sorgular ve çok instance ölçekleme henüz yoktur.
-- Bu bir mainnet/gerçek para lansmanı değildir. Gerçek tokenized stock entegrasyonu, doğrulanmış performans ve uyum incelemesi ayrı kapsamdır.
+- Kontratlar Base mainnet'te; uygulama mainnet yapılandırmasıyla yayına alınmadı ve gerçek USDC akışı denenmedi. Admin rolü şu an tek bir EOA'da. Gerçek tokenized stock entegrasyonu, doğrulanmış performans ve uyum incelemesi ayrı kapsamdır.

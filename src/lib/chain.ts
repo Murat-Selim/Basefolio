@@ -1,7 +1,8 @@
 import { createPublicClient, http, parseAbi, type Address } from "viem";
-import { baseSepolia } from "viem/chains";
 import { ConfigError } from "./errors";
-export const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as const;
+import { NETWORKS, appMode, isOnchain, type ChainMode } from "./network";
+// Official Circle USDC for the given network (see network.ts). Never taken from env.
+export const usdcAddress = (mode: ChainMode) => NETWORKS[mode].usdc;
 export const registryAbi = parseAbi([
   "function createStrategy(bytes32 metadataHash, uint256 price, address creator) returns (uint256)",
   "function updateStrategyPrice(uint256 id, uint256 price)",
@@ -20,14 +21,23 @@ export const marketplaceAbi = parseAbi([
   "function hasAccess(address buyer, uint256 id, uint256 version) view returns (bool)",
   "event CopyPurchased(address indexed buyer, uint256 indexed strategyId, uint256 indexed version, uint256 price, uint256 creatorShare, uint256 platformShare, uint256 rewardShare)",
 ]);
-function baseClient() { return createPublicClient({ chain:baseSepolia, transport:http(process.env.BASE_SEPOLIA_RPC_URL ?? "https://sepolia.base.org") }); }
+function baseClient(mode: ChainMode) {
+  const n = NETWORKS[mode];
+  // Both chains share Base's OP-stack formatters; the narrower Sepolia type keeps call sites simple.
+  return createPublicClient({ chain: n.chain, transport: http(process.env[n.rpcEnv] || n.defaultRpc) }) as ReturnType<typeof createPublicClient<ReturnType<typeof http>, typeof NETWORKS.testnet.chain>>;
+}
 export type ChainClient = ReturnType<typeof baseClient>;
-// Tests inject a local Hardhat client here; production always uses Base Sepolia.
+// Tests inject a local Hardhat client here; otherwise the network follows APP_MODE.
 const injected = globalThis as unknown as { basefolioChainClient?: ChainClient };
-export function chainClient(): ChainClient { return injected.basefolioChainClient ?? baseClient(); }
+export function chainClient(): ChainClient {
+  if (injected.basefolioChainClient) return injected.basefolioChainClient;
+  const mode = appMode();
+  if (!isOnchain(mode)) throw new ConfigError("Demo mode has no chain connection.");
+  return baseClient(mode);
+}
 export function contractAddresses() {
   const registry = process.env.NEXT_PUBLIC_REGISTRY_ADDRESS as Address | undefined;
   const marketplace = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS as Address | undefined;
-  if(!registry || !marketplace || !/^0x[\da-fA-F]{40}$/.test(registry) || !/^0x[\da-fA-F]{40}$/.test(marketplace)) throw new ConfigError("Testnet contract addresses are not configured (NEXT_PUBLIC_REGISTRY_ADDRESS, NEXT_PUBLIC_MARKETPLACE_ADDRESS).");
+  if(!registry || !marketplace || !/^0x[\da-fA-F]{40}$/.test(registry) || !/^0x[\da-fA-F]{40}$/.test(marketplace)) throw new ConfigError("Contract addresses are not configured (NEXT_PUBLIC_REGISTRY_ADDRESS, NEXT_PUBLIC_MARKETPLACE_ADDRESS).");
   return {registry,marketplace};
 }

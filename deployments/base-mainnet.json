@@ -1,0 +1,15 @@
+{
+  "network": "base-mainnet",
+  "chainId": 8453,
+  "deployer": "0xD4975A2FE4Fb5B7773cE6b037032f20931Af1116",
+  "admin": "0x04220478A827E2E8E5d7229C81E033F24E7310e7",
+  "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "platform": "0xf0E1D5A1Aa4DdA4E24115831f887a95064d8cF8A",
+  "rewardPool": "0x04220478A827E2E8E5d7229C81E033F24E7310e7",
+  "registry": "0x7799a57f0483183312c61e7d9e8734d9d5de7bd3",
+  "marketplace": "0xd4fddb260a000c317fea2f8f3d758ba07b8a8aba",
+  "registryDeployBlock": "69551314",
+  "registryTx": "0x5a59f5f6362f11d805b667fce2370f5cac2791dd593fd51ac5f64e8e3d7a043d",
+  "marketplaceTx": "0xa7d6574a437e591709e4e20913771c5cb542acd7ac716cab6166dc53de0002ee",
+  "deployedAt": "2026-12-12T18:37:21.357Z"
+}
