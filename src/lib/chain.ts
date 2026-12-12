@@ -1,8 +1,12 @@
-import { createPublicClient, http, parseAbi, type Address } from "viem";
+import { createPublicClient, http, parseAbi, type Address, type Hex } from "viem";
 import { ConfigError } from "./errors";
 import { NETWORKS, appMode, isOnchain, type ChainMode } from "./network";
 // Official Circle USDC for the given network (see network.ts). Never taken from env.
 export const usdcAddress = (mode: ChainMode) => NETWORKS[mode].usdc;
+// Base Builder Code (ERC-8021): appended to calldata of every app transaction for onchain attribution.
+// Layout: code "bc_av22jpw6" (ASCII) + length 0x0b + schema 0x00 + 16-byte ERC-8021 marker. Contracts ignore trailing calldata.
+export const BUILDER_CODE = "bc_av22jpw6";
+export const BUILDER_DATA_SUFFIX: Hex = "0x62635f617632326a7077360b0080218021802180218021802180218021";
 export const registryAbi = parseAbi([
   "function createStrategy(bytes32 metadataHash, uint256 price, address creator) returns (uint256)",
   "function updateStrategyPrice(uint256 id, uint256 price)",

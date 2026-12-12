@@ -101,7 +101,7 @@ import {
   type Portfolio,
   type StrategyVersion,
 } from "@/lib/domain";
-import { registryAbi, marketplaceAbi } from "@/lib/chain";
+import { BUILDER_DATA_SUFFIX, registryAbi, marketplaceAbi } from "@/lib/chain";
 import { NETWORKS, networkFor, type AppMode, type NetworkInfo } from "@/lib/network";
 import { metadataHash, versionHash } from "@/lib/hash";
 import { dayDate, type Valuation } from "@/lib/paper";
@@ -944,7 +944,8 @@ export function Workspace({ page }: { page: string }) {
       args,
       account: current.address,
     } as Parameters<typeof client.simulateContract>[0]);
-    const hash = await walletClient.writeContract(simulation.request);
+    // Builder Code attribution (ERC-8021) rides on every transaction as a calldata suffix.
+    const hash = await walletClient.writeContract({ ...simulation.request, dataSuffix: BUILDER_DATA_SUFFIX });
     setNotice("Transaction sent. Waiting for onchain confirmation…");
     await client.waitForTransactionReceipt({ hash, confirmations: 2 });
     return hash;
