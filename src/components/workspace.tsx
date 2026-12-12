@@ -107,6 +107,8 @@ import { metadataHash, versionHash } from "@/lib/hash";
 import { dayDate, type Valuation } from "@/lib/paper";
 import { STOCKS, tokenName } from "@/lib/assets";
 import { cn } from "@/lib/utils";
+import { WalletHoldings, WalletPlan } from "@/components/wallet-holdings";
+import { AnimatedNumber, Bar, stagger } from "@/components/motion";
 import { createPublicClient, http, decodeEventLog } from "viem";
 
 type Bootstrap = {
@@ -185,10 +187,12 @@ function Sparkline({
   series,
   id,
   label = "Sample performance curve",
+  animate = false,
 }: {
   series: number[];
   id: string;
   label?: string;
+  animate?: boolean;
 }) {
   const points = series
     .map((v, i) => `${(i * 300) / (series.length - 1)},${65 - v}`)
@@ -207,8 +211,11 @@ function Sparkline({
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <polygon points={`0,70 ${points} 300,70`} fill={`url(#g-${id})`} />
+      <polygon className="fade-in" style={stagger(6)} points={`0,70 ${points} 300,70`} fill={`url(#g-${id})`} />
       <polyline
+        className={animate ? "draw-line" : undefined}
+        pathLength={1}
+        style={{ ["--len" as string]: 1 }}
         points={points}
         fill="none"
         stroke="currentColor"
@@ -260,15 +267,44 @@ function normalizeSeries(series: string[]) {
     range = max - min || 1;
   return values.map((v) => 5 + ((v - min) / range) * 55);
 }
+function PaperSummary({
+  portfolios,
+}: {
+  portfolios: (Portfolio & { valuation: Valuation })[];
+}) {
+  const sum = (k: "value" | "invested") =>
+    portfolios.reduce((s, p) => s + BigInt(p.valuation[k]), 0n);
+  const value = sum("value"),
+    invested = sum("invested"),
+    returnBps = invested > 0n ? Number(((value - invested) * 10000n) / invested) : 0;
+  const tiles: [string, number, (n: number) => string, string?][] = [
+    ["Simulated total value", Number(formatUsdc(value.toString())), (n) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`],
+    ["Invested", Number(formatUsdc(invested.toString())), (n) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`],
+    ["Simulated return", returnBps, (n) => pct(Math.round(n), true), returnBps > 0 ? "text-success" : returnBps < 0 ? "text-destructive" : undefined],
+    ["Paper portfolios", portfolios.length, (n) => String(Math.round(n))],
+  ];
+  return (
+    <div className="hero-panel rise mb-5 grid gap-3 rounded-2xl border border-border p-4 sm:grid-cols-2 lg:grid-cols-4" style={stagger(1)}>
+      {tiles.map(([label, n, format, tone], i) => (
+        <div key={label} className="rise sheen rounded-xl border border-border bg-background/60 p-4 backdrop-blur" style={stagger(i + 2)}>
+          <p className="text-[11px] text-muted-foreground">{label}</p>
+          <AnimatedNumber className={cn("text-2xl", tone)} value={n} format={format} duration={1000 + i * 120} />
+        </div>
+      ))}
+    </div>
+  );
+}
 function PaperPortfolioCard({
   portfolio,
   name,
   busy,
+  index,
   onReview,
   onRebalance,
 }: {
   portfolio: Portfolio & { valuation: Valuation };
   name: string;
+  index: number;
   busy: boolean;
   onReview: () => void;
   onRebalance: () => Promise<void>;
@@ -279,7 +315,7 @@ function PaperPortfolioCard({
   const target = (t: string) =>
     portfolio.allocation.find((a) => a.token === t)?.bps ?? 0;
   return (
-    <Card>
+    <Card className="rise lift" style={stagger(index + 2)}>
       <CardHeader>
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">Paper portfolio</Badge>
@@ -293,7 +329,12 @@ function PaperPortfolioCard({
       <CardContent className="flex flex-col gap-5">
         <div>
           <p className="text-xs text-muted-foreground">Simulated current value</p>
-          <p className="metric-value text-3xl">{usdcLabel(v.value)}</p>
+          <AnimatedNumber
+            className="block text-3xl"
+            value={Number(formatUsdc(v.value))}
+            format={(n) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`}
+            duration={1200}
+          />
           <p className="mt-1 text-xs text-muted-foreground">
             Invested {usdcLabel(v.invested)}
           </p>
@@ -308,7 +349,7 @@ function PaperPortfolioCard({
                 v.returnBps < 0 && "text-red-400",
               )}
             >
-              {pct(v.returnBps, true)}
+              <AnimatedNumber value={v.returnBps} format={(n) => pct(Math.round(n), true)} />
             </p>
           </div>
           <div className="rounded-lg border border-border p-3">
@@ -327,6 +368,7 @@ function PaperPortfolioCard({
               series={curve}
               id={portfolio.id}
               label="Simulated paper portfolio value curve"
+              animate
             />
           </div>
         ) : (
@@ -339,23 +381,23 @@ function PaperPortfolioCard({
           <p className="text-xs text-muted-foreground">
             Current weight / target
           </p>
-          {v.weights.map((w) => (
-            <div
-              key={w.token}
-              className="flex items-center justify-between text-sm"
-            >
-              <span className="flex items-center gap-2">
-                <span
-                  className={cn("size-2 rounded-full", tokenClasses[w.token])}
-                />
-                {w.token}
-              </span>
-              <span className="font-mono">
-                {pct(w.bps)}{" "}
-                <span className="text-muted-foreground">
-                  / {pct(target(w.token))}
+          {v.weights.map((w, i) => (
+            <div key={w.token} className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-sm">
+                <span className="flex items-center gap-2">
+                  <span
+                    className={cn("size-2 rounded-full", tokenClasses[w.token])}
+                  />
+                  {w.token}
                 </span>
-              </span>
+                <span className="font-mono">
+                  {pct(w.bps)}{" "}
+                  <span className="text-muted-foreground">
+                    / {pct(target(w.token))}
+                  </span>
+                </span>
+              </div>
+              <Bar asset={w.token} free={w.bps / 100} target={target(w.token) / 100} index={i} />
             </div>
           ))}
         </div>
@@ -1773,8 +1815,9 @@ export function Workspace({ page }: { page: string }) {
             )}
           </>
         )}
+        {page === "portfolio" && user && !user.startsWith("demo:") && <WalletHoldings />}
         {page === "portfolio" && user && data && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/50 px-4 py-3 text-sm">
+          <div className="rise mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/50 px-4 py-3 text-sm" style={stagger(1)}>
             <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
               <CalendarClock className="size-4" />
               Simulation day:{" "}
@@ -1803,15 +1846,19 @@ export function Workspace({ page }: { page: string }) {
             )}
           </div>
         )}
+        {page === "portfolio" && user && portfolios.length > 0 && (
+          <PaperSummary portfolios={portfolios} />
+        )}
         {page === "portfolio" &&
           user &&
           (portfolios.length ? (
             <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {portfolios.map((p) => (
+              {portfolios.map((p, i) => (
                 <PaperPortfolioCard
                   key={p.id}
                   portfolio={p}
                   busy={busy}
+                  index={i}
                   name={
                     strategies.find((s) => s.id === p.strategyId)?.name ??
                     "Strategy"
@@ -2126,6 +2173,9 @@ export function Workspace({ page }: { page: string }) {
                             Approve allocation & create paper portfolio
                           </Button>
                         </>
+                      )}
+                      {user && !user.startsWith("demo:") && (
+                        <WalletPlan strategyId={selected.id} version={version} policy={policy} />
                       )}
                     </>
                   )}

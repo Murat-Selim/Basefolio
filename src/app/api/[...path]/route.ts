@@ -9,6 +9,8 @@ import { appMode, transact } from "@/lib/server/store";
 import { isOnchain, networkFor } from "@/lib/network";
 import { buyHoldings, dayDate, dayIndex, rebalance, valuate } from "@/lib/paper";
 import { chainClient, contractAddresses, marketplaceAbi, registryAbi } from "@/lib/chain";
+import { planRebalance } from "@/lib/holdings";
+import { readWallet } from "@/lib/server/wallet";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +21,12 @@ function requireUser(req:NextRequest,s:State) {
   if(!session) throw new ApiError("Sign in first.",401);
   if(isOnchain(appMode()) && !isAddress(session.user)) throw new ApiError("Sign in again with your wallet.",401);
   return session.user;
+}
+// Wallet holdings need a wallet session (not a demo login): the address is read on Base mainnet.
+function walletUser(req:NextRequest,s:State):Address {
+  const user=requireUser(req,s);
+  if(!isAddress(user)) throw new ApiError("Sign in with a wallet to read Base mainnet holdings.",400);
+  return user;
 }
 function strategy(s:State,id:string) { const item=s.strategies.find(x=>x.id===id); if(!item) throw new ApiError("Strategy not found.",404); return item; }
 async function allowed(user:string,item:Strategy,version:number,s:State) {
@@ -98,6 +106,27 @@ async function handle(req:NextRequest) {
     if(req.headers.get("origin")!==origin) throw new ApiError("Invalid request origin.",403);
     const raw=await req.text(); if(raw.length>32000) throw new ApiError("Request too large.",413);
     body=JSON.parse(raw||"{}");
+  }
+  // Wallet reads go to Base mainnet outside the storage transaction (it may be retried on conflict).
+  if(req.method==="GET" && route==="wallet/holdings") {
+    const user=await transact(s=>walletUser(req,s));
+    return NextResponse.json(await readWallet(user),{headers:{"Cache-Control":"no-store"}});
+  }
+  const planMatch=route.match(/^strategies\/([^/]+)\/wallet-plan$/);
+  if(planMatch) {
+    if(req.method!=="POST") throw new ApiError("Method not supported.",405);
+    const policy=policySchema.parse(body.policy);
+    const {user,allocation,version}=await transact(async s=>{
+      const user=walletUser(req,s), item=strategy(s,planMatch[1]);
+      const n=z.coerce.number().int().positive().parse(body.version ?? item.versions.at(-1)!.version), v=safeVersion(item,n);
+      if(!await allowed(user,item,n,s)) throw new ApiError("Purchase this version first.",403);
+      const allocation=personalize(v.allocation,policy), errors=validateAllocation(allocation,policy);
+      if(errors.length) throw new ApiError(errors.join(" "));
+      return {user,allocation,version:n};
+    });
+    const snapshot=await readWallet(user);
+    // A plan only: Basefolio places no trades. Policy validation already ran on the target allocation.
+    return NextResponse.json({version,allocation,plan:planRebalance({target:allocation,exposure:snapshot.exposure,prices:snapshot.prices}),snapshot},{headers:{"Cache-Control":"no-store"}});
   }
   let cookie:string|undefined;
   const result=await transact(async s=> {

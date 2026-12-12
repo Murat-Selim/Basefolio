@@ -19,6 +19,7 @@ Kaynak: `basefolio_mvp_build_spec.md`. Bu dosya uygulama kodu veya ortam yapıla
 | Reward Pool | %5 |
 
 - USDC hesapları integer base units ile yapılır. Base Sepolia (84532) resmi Circle USDC adresi: `0x036CbD53842c5426634e7929541eC2318f3dCF7e`; kontrat kurulumu 6 decimals şartını kontrol eder.
+- Cüzdan görünümü (WALLET-01, 2026-12-12): salt-okur, her modda Base mainnet okur (`BASE_RPC_URL`). Fiyat: her hisse için Chainlink NAV feed'i (`src/lib/assets.ts` `navFeed`, Coinbase `nav-feeds` API'sinden, zincirde doğrulandı; değer = hisse fiyatı × çarpan, ham token başına). 4 günden eski NAV bayat sayılır ve planda o hisse işlem görmez. WETH için Chainlink ETH/USD. Protokol adresleri `src/lib/defi-contracts.ts`, havuz/piyasa listesi `src/lib/defi-registry.ts` (script ile üretilir). Dengeleme yalnızca plandır: hedef = satın alınan sürüm + policy uyarlaması (validator'dan geçer); yalnızca cüzdan bakiyesi alınıp satılır, havuz/lending maruziyete dahil ama taşınmaz, $1 altı işlemler atlanır, nakit yetmezse alımlar orantılı küçültülür.
 - İzinli varlıklar (2026-12-06): USDC + Coinbase'in Base tokenized stock listesi (base.org/stocks): NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Base mainnet B20 adresleri `src/lib/assets.ts` içinde, onchain doğrulandı (8 decimals). Testnet karşılığı yok; paper fiyatları simüle. Yeni token yalnızca listenin sonuna eklenir.
 - Örnek fiyatlar: 0.01–5 USDC; bu aralık belgede örnektir, henüz zorunlu kontrat limiti değildir.
 - Referans demo: 0.50 USDC → 0.425 creator / 0.05 platform / 0.025 reward pool.

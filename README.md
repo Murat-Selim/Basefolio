@@ -106,6 +106,22 @@ $env:DEPLOY_NETWORK="base-mainnet"; $env:CONFIRM_MAINNET_DEPLOY="yes"; npm run c
 
 Mainnet deploy'u öncesi: testnet E2E-01 kabulü, yeni (testnet'te kullanılmamış) deployer cüzdanı, ayrı platform/reward pool/admin adresleri, kontrat incelemesi ve uyum değerlendirmesi. Uygulama ortamında `NEXT_PUBLIC_REGISTRY_ADDRESS` / `NEXT_PUBLIC_MARKETPLACE_ADDRESS` mainnet adresleriyle değiştirilmeli ve yeniden build alınmalıdır; testnet adresleriyle `APP_MODE=mainnet` çalışmaz.
 
+## Cüzdan görünümü ve dengeleme planı (Base mainnet)
+
+My Portfolio, cüzdanla giriş yapmış kullanıcı için Base mainnet'teki hisse token'larını ve USDC'yi salt-okur gösterir: cüzdan bakiyeleri, Aerodrome havuzları (v2 LP token'ları, Slipstream pozisyon NFT'leri, gauge'da stake edilenler), Morpho Blue (teminat, USDC borç, USDC arz) ve Aave V4 Equities hub (teminat, borç, USDC kasası). Değerler Chainlink NAV fiyatıyla hesaplanır; havuz ve DEX fiyatları farklı olabilir.
+
+Satın alınan bir sürümün ayrıntı penceresinde **Plan for my wallet**, sürümü risk ayarlarına göre uyarlar (validator'dan geçer) ve hedefe ulaşmak için gereken al/sat listesini çıkarır. Yalnızca cüzdandaki serbest bakiye alınıp satılır; havuz ve lending pozisyonları hesaba katılır ama taşınmaz. Basefolio işlem yapmaz.
+
+```powershell
+$env:WALLET="0x..."; npm run wallet:snapshot
+```
+
+Havuz ve piyasa listesi `src/lib/defi-registry.ts` içindedir ve elle düzenlenmez. Protokoller yeni havuz veya piyasa açtığında yeniden üret (yalnızca okur):
+
+```powershell
+npm run defi:registry
+```
+
 ## AI adapter
 
 `AI_ENDPOINT` boşsa arayüz açıkça demo taslak üreticisini gösterir. Demo üreticisi risk/limit alanlarını kullanır; doğal dildeki tüm kısıtları anladığı iddia edilmez. Satın alma sonrası kişiselleştirme deterministik policy kurallarıyla yapılır.

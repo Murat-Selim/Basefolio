@@ -6,7 +6,7 @@
       "runtimeExecutable": "cmd",
       "runtimeArgs": [
         "/c",
-        "set DATA_DIR=C:\\Users\\murat\\AppData\\Local\\Temp\\claude\\s\\988654849392\\scratchpad\\qa-data&& npx next dev --hostname 127.0.0.1 --port 3100"
+        "set APP_MODE=demo&& set APP_ORIGIN=http://127.0.0.1:3100&& set DATA_DIR=C:\\Users\\murat\\AppData\\Local\\Temp\\claude\\s\\858302909352\\scratchpad\\demo-qa-data&& set TURSO_DATABASE_URL=&& npx next dev --hostname 127.0.0.1 --port 3100"
       ],
       "port": 3100,
       "url": "http://127.0.0.1:3100"
@@ -26,7 +26,7 @@
       "runtimeExecutable": "cmd",
       "runtimeArgs": [
         "/c",
-        "set APP_MODE=mainnet&& set DATA_DIR=C:\\Users\\murat\\AppData\\Local\\Temp\\claude\\s\\858302909352\\scratchpad\\mainnet-qa-data&& set TURSO_DATABASE_URL=file:C:/Users/murat/AppData/Local/Temp/claude/s/858302909352/scratchpad/mainnet-qa.db&& set BASE_RPC_URL=https://mainnet.base.org&& npx next dev --hostname 127.0.0.1 --port 3102"
+        "set APP_MODE=mainnet&& set APP_ORIGIN=http://127.0.0.1:3102&& set DATA_DIR=C:\\Users\\murat\\AppData\\Local\\Temp\\claude\\s\\858302909352\\scratchpad\\mainnet-qa-data&& set TURSO_DATABASE_URL=file:C:/Users/murat/AppData/Local/Temp/claude/s/858302909352/scratchpad/mainnet-qa.db&& set BASE_RPC_URL=https://mainnet.base.org&& npx next dev --hostname 127.0.0.1 --port 3102"
       ],
       "port": 3102,
       "url": "http://127.0.0.1:3102"
