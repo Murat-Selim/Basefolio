@@ -110,16 +110,21 @@ export function planRebalance(o: { target: Allocation; exposure: Exposure[]; pri
   const usdcBefore = movableValue.get("USDC") ?? 0n;
   const proceeds = [...sells.values()].reduce((s, v) => s + v, 0n);
   let needed = [...buys.values()].reduce((s, v) => s + v, 0n);
-  const cash = usdcBefore + proceeds;
+  // Buys spend only USDC above its own target: when net USDC is short (for example because of debt),
+  // the plan keeps the wallet's cash instead of turning it into more stock.
+  const usdcTarget = (total * BigInt(targetBps.get("USDC") ?? 0)) / 10000n;
+  const usdcHeld = current.get("USDC") ?? 0n;
+  const spare = usdcHeld + proceeds - usdcTarget, wallet = usdcBefore + proceeds;
+  const cash = spare <= 0n ? 0n : spare < wallet ? spare : wallet;
   if (needed > cash) {
-    warnings.push("Wallet USDC and sale proceeds do not cover every buy; buys were scaled down proportionally.");
+    warnings.push(cash === 0n && needed > 0n
+      ? "USDC is already at or below its target, so the plan buys nothing with your wallet cash."
+      : "Wallet USDC and sale proceeds do not cover every buy; buys were scaled down proportionally.");
     for (const [t, v] of buys) { const scaled = (v * cash) / needed; if (scaled >= min) buys.set(t, scaled); else buys.delete(t); }
     needed = [...buys.values()].reduce((s, v) => s + v, 0n);
   }
   const usdcAfter = usdcBefore + proceeds - needed;
-  const usdcTarget = (total * BigInt(targetBps.get("USDC") ?? 0)) / 10000n;
-  const usdcHeld = current.get("USDC") ?? 0n;
-  if (usdcHeld - (usdcBefore - usdcAfter) < usdcTarget - min && needed > 0n) warnings.push("USDC ends below its target because locked positions or debt cannot be moved.");
+  if (usdcHeld + proceeds - needed < usdcTarget - min) warnings.push("USDC ends below its target because locked positions or debt cannot be moved.");
 
   const trades: PlanTrade[] = [];
   for (const t of tokens) {
@@ -133,6 +138,9 @@ export function planRebalance(o: { target: Allocation; exposure: Exposure[]; pri
     const want = (total * BigInt(targetBps.get(t) ?? 0)) / 10000n;
     return { token: t, currentBps: bpsOf(cur, total), targetBps: targetBps.get(t) ?? 0, afterBps: bpsOf(after, total), currentValue: cur.toString(), targetValue: want.toString(), afterValue: after.toString(), lockedValue: (cur - movableValue.get(t)!).toString() };
   });
-  if (!trades.length) warnings.push("The wallet is already within $1 of the target for every tradable asset.");
+  const blocked = warnings.some(w => /pool or lending|at or below its target|locked positions or debt|older than 4 days|no NAV price/.test(w));
+  if (!trades.length) warnings.push(blocked
+    ? "No wallet trade can close the gap: the difference sits in pool or lending positions, debt or assets without a fresh price."
+    : "The wallet is already within $1 of the target for every tradable asset.");
   return { basis: "nav", totalValue: total.toString(), trades, rows, usdcBefore: usdcBefore.toString(), usdcAfter: usdcAfter.toString(), warnings };
 }

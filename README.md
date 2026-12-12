@@ -122,6 +122,28 @@ Havuz ve piyasa listesi `src/lib/defi-registry.ts` içindedir ve elle düzenlenm
 npm run defi:registry
 ```
 
+## Portföy ajanları (x402 ile ücretli)
+
+My Portfolio'da cüzdanla giriş yapan kullanıcı için iki ajan vardır:
+
+- **Strategy agent:** takip edilen stratejilerden (paper değerine göre ağırlıklı), yoksa cüzdandaki hisselerden, o da yoksa geniş bir çekirdek sepetten hedef ağırlık çıkarır; risk profiline göre uyarlar, validator'dan geçirir ve cüzdan için al/sat planı çıkarır. Sapmış paper portföylere yeniden dengeleme önerir.
+- **Risk agent:** sağlık oranı ve tasfiyeye kalan fiyat düşüşü, kaldıraç, yoğunlaşma, nakit tabanı, aralık dışı havuz pozisyonları, eski fiyatlar ve paper düşüşlerini puanlar (100 en güvenli); daha düşük riskli bir ağırlık ve paper portföyler için risk azaltma önerisi verir.
+
+Ajanlar yalnızca önerir. Cüzdanda işlem yapılmaz; paper portföy yalnızca kullanıcı "I approve, apply" ile bir öneriyi onaylarsa değişir. LLM (`AI_ENDPOINT`) yalnızca anlatımı yazar; önerdiği ağırlık validator'dan geçmezse kural tabanlı ağırlık kalır.
+
+**Ödeme (x402 v2, yalnız `APP_MODE=mainnet`):** `POST /api/agents/{strategy|risk}/run` ödemesiz çağrıya `402` ve `PAYMENT-REQUIRED` header'ı döner (exact şeması, Base mainnet `eip155:8453`, USDC, EIP-3009). Tarayıcı cüzdanda bir USDC transfer yetkisi imzalar (gas gerekmez) ve isteği `PAYMENT-SIGNATURE` ile tekrarlar. Sunucu: tutar/alıcı/ödeyen kontrolü → CDP facilitator `verify` → nonce'u ayırır → ajanı çalıştırır → `settle` → raporu `PAYMENT-RESPONSE` ile döner. Ajan hata verirse settle yapılmaz; aynı yetki ikinci kez kullanılamaz.
+
+Kurulum: Coinbase Developer Platform'da (portal.cdp.coinbase.com) bir API anahtarı oluştur ve sunucuya ekle (Netlify ortam değişkenleri ve `.env.local`):
+
+```powershell
+CDP_API_KEY_ID=...
+CDP_API_KEY_SECRET=...
+```
+
+Ücret `AGENT_PRICE_USDC` (varsayılan 0.10), alıcı `AGENT_PAY_TO` (yoksa `PLATFORM_ADDRESS`, o da yoksa deploy edilen platform adresi). CDP facilitator ayda ilk 1.000 settlement'ı ücretsiz yapar, sonrası işlem başı $0.001 (2026-12 itibarıyla CDP belgeleri). Anahtar yoksa panel "not available" gösterir ve ödeme istenmez.
+
+AI adapter'ı ajanlar için `task: "strategy-agent" | "risk-agent"` ve `context` (ağırlıklar, pozisyonlar, paper portföyler, kural tabanlı bulgular) alır; beklenen yanıt `{"explanation": "...", "summary": "...", "allocation": [...]}` (summary ve allocation isteğe bağlı).
+
 ## AI adapter
 
 `AI_ENDPOINT` boşsa arayüz açıkça demo taslak üreticisini gösterir. Demo üreticisi risk/limit alanlarını kullanır; doğal dildeki tüm kısıtları anladığı iddia edilmez. Satın alma sonrası kişiselleştirme deterministik policy kurallarıyla yapılır.

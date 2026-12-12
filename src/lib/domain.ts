@@ -11,7 +11,7 @@ export type Allocation = z.infer<typeof allocationSchema>;
 export const policySchema = z.object({ risk: riskSchema, minUsdc: z.number().int().min(0).max(10000), maxAsset: z.number().int().min(1).max(10000) });
 export type Policy = z.infer<typeof policySchema>;
 export const DEFAULT_POLICY: Policy = { risk: "Balanced", minUsdc: 3000, maxAsset: 4000 };
-const riskLimits: Record<Risk, { minUsdc: number; maxAsset: number }> = {
+export const riskLimits: Record<Risk, { minUsdc: number; maxAsset: number }> = {
   Conservative: { minUsdc: 5500, maxAsset: 2500 }, Balanced: { minUsdc: 3000, maxAsset: 4000 }, Growth: { minUsdc: 1000, maxAsset: 6000 },
 };
 export function validateAllocation(input: unknown, policy: Policy): string[] {
@@ -58,7 +58,13 @@ export interface Purchase { id: string; user: string; strategyId: string; versio
 export interface Portfolio { id: string; user: string; strategyId: string; version: number; allocation: Allocation; policy: Policy; amount: string; createdAt: string; events?: PaperEvent[] }
 export interface Session { token: string; user: string; expires: number }
 export interface Challenge { id: string; address: string; message: string; expires: number }
-export interface State { strategies: Strategy[]; purchases: Purchase[]; portfolios: Portfolio[]; sessions: Session[]; challenges: Challenge[]; paperOffsetDays?: number }
+// One paid agent run (x402). "pending" reserves the payment nonce while the agent runs; the report is kept only once paid.
+export interface AgentRun {
+  id: string; user: string; agent: "strategy" | "risk"; nonce: string; amount: string; payTo: string;
+  status: "pending" | "paid" | "failed"; failure?: string; tx?: string; report?: import("./agents").AgentReport;
+  applied?: string[]; createdAt: string;
+}
+export interface State { strategies: Strategy[]; purchases: Purchase[]; portfolios: Portfolio[]; sessions: Session[]; challenges: Challenge[]; paperOffsetDays?: number; agentRuns?: AgentRun[] }
 export type PublicStrategy = Omit<Strategy, "versions"> & { latestVersion: number; versionNumbers: number[]; copies: number; score: number };
 export function publicStrategy(s: Strategy, purchases: Purchase[]): PublicStrategy {
   const { versions, ...rest } = s;

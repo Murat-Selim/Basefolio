@@ -57,6 +57,9 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 
 ## MVP sonrası
 - [x] WALLET-01 (1. aşama, 2026-12-12): My Portfolio, Base mainnet'teki cüzdan bakiyelerini, Aerodrome (v2 LP, Slipstream NFT, gauge'da stake), Morpho Blue ve Aave V4 pozisyonlarını salt-okur gösterir; Chainlink NAV fiyatıyla değerler. Satın alınan sürüm için "Plan for my wallet": policy ile uyarlanmış hedefe göre yalnızca cüzdandaki serbest bakiyeyle al/sat planı; havuz/lending maruziyete dahil ama taşınmaz. İşlem yapılmaz.
+- [x] AGENT-01 (2026-12-12): Strategy ve Risk ajanları, x402 v2 ile çağrı başına USDC ödemesi (Base mainnet, CDP facilitator, 0.10 USDC platform adresine). Ajanlar önerir; paper portföye uygulama açık onayla. LLM: mevcut `AI_ENDPOINT` adapter'ı (yalnız anlatım; ağırlık validator'dan geçerse).
+- [ ] AGENT-02: Canlı ödeme denemesi. CDP API anahtarı kullanıcı tarafından oluşturulup sunucuya eklenmeli; ardından gerçek bir 0.10 USDC ödemesiyle uçtan uca kontrol (Basescan'de settlement işlemi).
+- [ ] AGENT-03: Ödemenin 85/10/5 bölünmesi istenirse x402 alıcısı bir dağıtım kontratı olmalı (şimdilik tek alıcı: platform).
 - [ ] WALLET-02: Planı uygulama içinde cüzdan onaylı takasla yürütme (Aerodrome router veya 0x; slippage, minimum çıktı, fiyat sapması kontrolü). Kullanıcı kararı: önce yalnızca plan (2026-12-12).
 - [ ] DEFI-REG-01: `src/lib/defi-registry.ts` elle güncellenmez; yeni havuz/piyasa için `npm run defi:registry`. Morpho GraphQL `marketPositions` 2027-01-31'de kaldırılıyor (registry `markets` sorgusunu kullanır; yine de API değişikliğini izle).
 - [ ] V2-01: Portfolio Arena, RewardVault ve kazanılmış ödül claim deneyimi; ayrı kapsam değerlendirmesi gerekir.

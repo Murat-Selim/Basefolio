@@ -11,6 +11,9 @@ import { buyHoldings, dayDate, dayIndex, rebalance, valuate } from "@/lib/paper"
 import { chainClient, contractAddresses, marketplaceAbi, registryAbi } from "@/lib/chain";
 import { planRebalance } from "@/lib/holdings";
 import { readWallet } from "@/lib/server/wallet";
+import { AGENTS, type AgentKind, type AgentPortfolio } from "@/lib/agents";
+import { agentInfo, buildReport, checkPayment, facilitator, paymentRequired, requirements } from "@/lib/server/agents";
+import { HEADER_REQUIRED, HEADER_RESPONSE, HEADER_SIGNATURE, decodeHeader, encodeHeader, paymentPayloadSchema, type PaymentPayload } from "@/lib/x402";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +45,49 @@ async function allowed(user:string,item:Strategy,version:number,s:State) {
 function paperDay(s:State) { return dayIndex(Date.now()) + (appMode()==="demo" ? s.paperOffsetDays ?? 0 : 0); }
 function withValuation(s:State,p:State["portfolios"][number]) { return {...p,events:undefined,valuation:valuate(p,paperDay(s))}; }
 function safeVersion(item:Strategy,n:number) { const v=item.versions.find(x=>x.version===n); if(!v) throw new ApiError("Version not found.",404); return v; }
+function agentPortfolios(s:State,user:string):AgentPortfolio[] {
+  return s.portfolios.filter(p=>p.user===user).map(p=>{ const v=valuate(p,paperDay(s)); return {id:p.id,name:s.strategies.find(x=>x.id===p.strategyId)?.name ?? "Strategy",allocation:p.allocation,policy:p.policy,value:v.value,driftBps:v.driftBps,maxDrawdownBps:v.maxDrawdownBps,currentDrawdownBps:v.currentDrawdownBps,returnBps:v.returnBps}; });
+}
+// The stored run without internal fields; the nonce stays server-side.
+const publicRun=(r:NonNullable<State["agentRuns"]>[number])=>({id:r.id,agent:r.agent,amount:r.amount,payTo:r.payTo,status:r.status,failure:r.failure,tx:r.tx,report:r.report,applied:r.applied ?? [],createdAt:r.createdAt});
+async function setRun(id:string,update:(r:NonNullable<State["agentRuns"]>[number])=>void) {
+  await transact(s=>{ const r=s.agentRuns?.find(x=>x.id===id); if(r) update(r); });
+}
+// x402 flow: no PAYMENT-SIGNATURE -> 402 with PAYMENT-REQUIRED. With one: our checks, facilitator verify,
+// reserve the nonce, run the agent, settle, and only then return the report with PAYMENT-RESPONSE.
+async function agentRoute(req:NextRequest,body:Record<string,unknown>,kind:AgentKind,resourceUrl:string) {
+  if(appMode()!=="mainnet") throw new ApiError("Agents run on Base mainnet only; this server is not in mainnet mode.",409);
+  const policy=policySchema.parse(body.policy);
+  const user=await transact(s=>walletUser(req,s));
+  const unpaid=(error:string,status=402)=>{ const pr=paymentRequired(resourceUrl,kind,error); return NextResponse.json({error,paymentRequired:pr},{status,headers:{[HEADER_REQUIRED]:encodeHeader(pr),"Cache-Control":"no-store"}}); };
+  const header=req.headers.get(HEADER_SIGNATURE);
+  if(!header) return unpaid("Payment required.");
+  let payload:PaymentPayload;
+  try { payload=decodeHeader(header,paymentPayloadSchema); } catch { return unpaid("The payment header could not be read.",400); }
+  const reqs=requirements(), problem=checkPayment(payload,reqs,user);
+  if(problem) return unpaid(problem);
+  const fac=facilitator();
+  const verified=await fac.verify(payload,reqs).catch(()=>{ throw new ApiError("The payment service did not answer. Nothing was charged; try again.",502); });
+  if(!verified.isValid) return unpaid(verified.invalidReason==="insufficient_funds"?"Not enough USDC on Base in this wallet.":`The payment was rejected (${verified.invalidReason ?? "invalid"}). Nothing was charged.`);
+  const runId=randomUUID(), nonce=payload.payload.authorization.nonce.toLowerCase();
+  const portfolios=await transact(s=>{
+    s.agentRuns ??= [];
+    if(s.agentRuns.some(r=>r.nonce===nonce)) throw new ApiError("This payment authorization was already used. Sign a new one.",409);
+    s.agentRuns.push({id:runId,user,agent:kind,nonce,amount:reqs.amount,payTo:reqs.payTo,status:"pending",createdAt:new Date().toISOString()});
+    const mine=s.agentRuns.filter(r=>r.user===user);
+    if(mine.length>50) { const drop=new Set(mine.slice(0,mine.length-50).map(r=>r.id)); s.agentRuns=s.agentRuns.filter(r=>!drop.has(r.id)); }
+    return agentPortfolios(s,user);
+  });
+  let report;
+  try { report=await buildReport(kind,{snapshot:await readWallet(user),policy,portfolios}); }
+  catch(e) { await setRun(runId,r=>{r.status="failed"; r.failure="The agent could not finish; no payment was settled.";}); if(e instanceof ConfigError) throw e; throw new ApiError(`The agent could not finish (${e instanceof Error?e.message:"error"}). Nothing was charged.`,502); }
+  let settled;
+  try { settled=await fac.settle(payload,reqs); }
+  catch { await setRun(runId,r=>{r.status="failed"; r.failure="Settlement did not answer; check the wallet's USDC history.";}); throw new ApiError(`The payment service did not confirm settlement. Check your USDC balance before trying again; run ID ${runId}.`,502); }
+  if(!settled.success) { await setRun(runId,r=>{r.status="failed"; r.failure=settled.errorReason ?? "settlement failed";}); const res=unpaid(`The payment was not settled (${settled.errorReason ?? "failed"}). Nothing was charged.`); res.headers.set(HEADER_RESPONSE,encodeHeader(settled)); return res; }
+  await setRun(runId,r=>{r.status="paid"; r.tx=settled.transaction; r.report=report;});
+  return NextResponse.json({run:{id:runId,agent:kind,amount:reqs.amount,payTo:reqs.payTo,status:"paid",tx:settled.transaction,report,applied:[],createdAt:new Date().toISOString()}},{headers:{[HEADER_RESPONSE]:encodeHeader(settled),"Cache-Control":"no-store"}});
+}
 const publishSchema=z.object({ name:z.string().trim().min(3).max(80), description:z.string().trim().min(10).max(500), category:z.string().trim().min(1).max(50), risk:riskSchema, price:z.string(), allocation:allocationSchema, rules:z.string().trim().min(5).max(1000), chainId:z.string().regex(/^\d+$/).optional() });
 async function verifyVersion(item:Pick<Strategy,"chainId"|"creator">,v:StrategyVersion) {
   if(!item.chainId || !isAddress(item.creator)) throw new ApiError("An onchain strategy id is required.");
@@ -128,13 +174,19 @@ async function handle(req:NextRequest) {
     // A plan only: Basefolio places no trades. Policy validation already ran on the target allocation.
     return NextResponse.json({version,allocation,plan:planRebalance({target:allocation,exposure:snapshot.exposure,prices:snapshot.prices}),snapshot},{headers:{"Cache-Control":"no-store"}});
   }
+  const agentMatch=route.match(/^agents\/([a-z]+)\/run$/);
+  if(agentMatch) {
+    if(req.method!=="POST") throw new ApiError("Method not supported.",405);
+    if(!(AGENTS as readonly string[]).includes(agentMatch[1])) throw new ApiError("Agent not found.",404);
+    return agentRoute(req,body,agentMatch[1] as AgentKind,`${origin}/api/${route}`);
+  }
   let cookie:string|undefined;
   const result=await transact(async s=> {
     const mode=appMode();
     s.sessions=s.sessions.filter(x=>x.expires>Date.now()); s.challenges=s.challenges.filter(x=>x.expires>Date.now());
     if(req.method==="GET" && route==="bootstrap") {
       const token=req.cookies.get("bf-session")?.value, user=s.sessions.find(x=>x.token===token)?.user ?? null;
-      return { mode, user, strategies:s.strategies.map(x=>publicStrategy(x,s.purchases)), purchases:user?s.purchases.filter(x=>x.user===user):[], portfolios:user?s.portfolios.filter(x=>x.user===user).map(p=>withValuation(s,p)):[], paper:{simulated:true,day:paperDay(s),date:dayDate(paperDay(s)),offsetDays:mode==="demo"?s.paperOffsetDays ?? 0:0}, aiConfigured:!!process.env.AI_ENDPOINT };
+      return { mode, user, strategies:s.strategies.map(x=>publicStrategy(x,s.purchases)), purchases:user?s.purchases.filter(x=>x.user===user):[], portfolios:user?s.portfolios.filter(x=>x.user===user).map(p=>withValuation(s,p)):[], paper:{simulated:true,day:paperDay(s),date:dayDate(paperDay(s)),offsetDays:mode==="demo"?s.paperOffsetDays ?? 0:0}, aiConfigured:!!process.env.AI_ENDPOINT, agents:agentInfo(mode) };
     }
     if(req.method==="POST" && route==="auth/demo") {
       if(mode!=="demo") throw new ApiError(`Demo sign-in is disabled in ${mode} mode.`,403);
@@ -197,6 +249,22 @@ async function handle(req:NextRequest) {
       const days=z.number().int().min(1).max(90).parse(body.days), next=(s.paperOffsetDays ?? 0)+days;
       if(next>3650) throw new ApiError("The simulation can be advanced by at most 10 years.");
       s.paperOffsetDays=next; return {day:paperDay(s),date:dayDate(paperDay(s)),offsetDays:next};
+    }
+    if(req.method==="GET" && route==="agents/runs") return {runs:(s.agentRuns ?? []).filter(r=>r.user===user && r.status!=="pending").slice(-20).reverse().map(publicRun)};
+    const applyMatch=route.match(/^portfolios\/([^/]+)\/apply-suggestion$/);
+    if(applyMatch) {
+      if(req.method!=="POST") throw new ApiError("Method not supported.",405);
+      if(body.approved!==true) throw new ApiError("Applying a suggestion requires explicit approval.");
+      const p=s.portfolios.find(x=>x.id===applyMatch[1] && x.user===user); if(!p) throw new ApiError("Portfolio not found.",404);
+      const run=(s.agentRuns ?? []).find(r=>r.id===z.string().parse(body.runId) && r.user===user && r.status==="paid");
+      const suggestion=run?.report?.suggestions.find(x=>x.id===z.string().parse(body.suggestionId) && x.portfolioId===p.id);
+      if(!run || !suggestion) throw new ApiError("Suggestion not found.",404);
+      if(run.applied?.includes(suggestion.id)) throw new ApiError("This suggestion was already applied.",409);
+      const day=paperDay(s); if(body.expectedDay!==day) throw new ApiError("Simulated prices changed. Refresh the page and review the suggestion again.",409);
+      const errors=validateAllocation(suggestion.allocation,p.policy); if(errors.length) throw new ApiError(errors.join(" "));
+      // Paper only: the new target is bought at today's simulated prices. No real trade.
+      p.allocation=suggestion.allocation; rebalance(p,day); run.applied=[...(run.applied ?? []),suggestion.id];
+      return {portfolio:withValuation(s,p)};
     }
     const paperMatch=route.match(/^portfolios\/([^/]+)\/rebalance$/);
     if(paperMatch) {

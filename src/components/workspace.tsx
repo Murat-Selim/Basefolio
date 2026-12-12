@@ -109,6 +109,8 @@ import { STOCKS, tokenName } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 import { WalletHoldings, WalletPlan } from "@/components/wallet-holdings";
 import { AnimatedNumber, Bar, stagger } from "@/components/motion";
+import { AgentsPanel } from "@/components/agents";
+import { authorizationFor, encodeHeader, typedData, type PaymentRequired } from "@/lib/x402";
 import { createPublicClient, http, decodeEventLog } from "viem";
 
 type Bootstrap = {
@@ -119,6 +121,7 @@ type Bootstrap = {
   portfolios: (Portfolio & { valuation: Valuation })[];
   paper: { simulated: true; day: number; date: string; offsetDays: number };
   aiConfigured: boolean;
+  agents: { network: string; price: string | null; payTo: string | null; ready: boolean; problem?: string };
 };
 const navigation = [
   { key: "discover", label: "Discover", href: "/", icon: Compass },
@@ -892,14 +895,9 @@ export function Workspace({ page }: { page: string }) {
       setWalletOpen(false);
     });
   }
-  async function write(
-    address: Address,
-    abi: typeof registryAbi | typeof marketplaceAbi | typeof erc20Abi,
-    functionName: string,
-    args: readonly unknown[],
-  ): Promise<Hex> {
-    // Read the live connection (not render-time hook state): after a reload the session cookie
-    // survives but the wallet may not be reconnected yet, so reconnect quietly here.
+  // Read the live connection (not render-time hook state): after a reload the session cookie
+  // survives but the wallet may not be reconnected yet, so reconnect quietly here.
+  async function signedInWallet() {
     let current = getAccount(wagmiConfig);
     if (!current.address) {
       const connector = wagmiConfig.connectors[0];
@@ -918,6 +916,26 @@ export function Workspace({ page }: { page: string }) {
       account: current.address,
       chainId: net.chain.id,
     });
+    return { address: current.address, walletClient };
+  }
+  // x402: sign an EIP-3009 USDC transfer authorization in the wallet. Nothing moves until the server settles it.
+  async function signAgentPayment(required: PaymentRequired): Promise<string> {
+    const req = required.accepts[0];
+    if (req.network !== `eip155:${net.chain.id}`) throw new Error(`Switch the app to ${net.name}; this payment is for another network.`);
+    const { address, walletClient } = await signedInWallet();
+    const nonce = `0x${Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex;
+    const authorization = authorizationFor(req, address, nonce, Math.floor(Date.now() / 1000));
+    const signature = await walletClient.signTypedData({ account: address, ...typedData(req, authorization) });
+    return encodeHeader({ x402Version: 2, resource: required.resource, accepted: req, payload: { signature, authorization } });
+  }
+  async function write(
+    address: Address,
+    abi: typeof registryAbi | typeof marketplaceAbi | typeof erc20Abi,
+    functionName: string,
+    args: readonly unknown[],
+  ): Promise<Hex> {
+    const { address: from, walletClient } = await signedInWallet();
+    const current = { address: from };
     // Simulation catches chain errors before a wallet confirmation request.
     const simulation = await client.simulateContract({
       address,
@@ -1816,6 +1834,17 @@ export function Workspace({ page }: { page: string }) {
           </>
         )}
         {page === "portfolio" && user && !user.startsWith("demo:") && <WalletHoldings />}
+        {page === "portfolio" && user && !user.startsWith("demo:") && data && (
+          <AgentsPanel
+            info={data.agents}
+            day={data.paper.day}
+            signPayment={signAgentPayment}
+            onPortfolioChanged={async (message) => {
+              await refresh();
+              setNotice(message);
+            }}
+          />
+        )}
         {page === "portfolio" && user && data && (
           <div className="rise mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/50 px-4 py-3 text-sm" style={stagger(1)}>
             <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
