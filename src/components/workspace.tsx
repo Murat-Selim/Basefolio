@@ -1159,7 +1159,7 @@ export function Workspace({ page }: { page: string }) {
             className="flex items-center gap-2.5 py-4"
             aria-label="Basefolio home"
           >
-            <img src="/icon.svg" alt="" aria-hidden="true" width={40} height={40} className="size-10 shrink-0" />
+            <img src="/logo.png" alt="" aria-hidden="true" width={40} height={40} className="size-10 shrink-0 rounded-lg" />
             <span className="text-xl font-bold tracking-tight">Basefolio</span>
           </Link>
           <nav
