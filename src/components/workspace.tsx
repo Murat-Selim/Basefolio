@@ -1206,13 +1206,6 @@ export function Workspace({ page }: { page: string }) {
                 : navigation.find((n) => n.key === page)?.label}
             </span>
           </div>
-          <Badge variant="outline">
-            {!data ? "Loading workspace…" : data.mode === "demo"
-              ? "Demo workspace · paper assets"
-              : net.realFunds
-                ? "Base mainnet · real USDC · paper assets"
-                : "Testnet · paper assets"}
-          </Badge>
         </div>
         {error && (
           <Alert variant="destructive" className="mb-6" role="alert">
@@ -1920,13 +1913,6 @@ export function Workspace({ page }: { page: string }) {
           <span>
             Basefolio <span className="mx-2">© 2026</span> Create strategies.
             Share intelligence.
-          </span>
-          <span className="flex items-center gap-2">
-            <span className="size-1.5 rounded-full bg-success" />
-            Paper assets ·{" "}
-            {data?.mode === "demo"
-              ? "No real payments"
-              : `${net.name} settlement`}
           </span>
         </footer>
       </main>
