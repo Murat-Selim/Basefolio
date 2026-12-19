@@ -1243,17 +1243,15 @@ export function Workspace({ page }: { page: string }) {
                   : "Your Basefolio workspace"}
             </p>
             <h1 className="page-title">{title}</h1>
-            <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
+            {page !== "portfolio" && <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
               {page === "discover"
                 ? "Create → Publish → Copy → Earn. Discover strategies and adapt them to your risk profile. You stay in control."
                 : page === "build"
                   ? "Turn your idea into an allocation, validate the risk rules and publish your strategy."
-                  : page === "portfolio"
-                    ? "Paper portfolios you approved. No real assets are bought and nothing trades automatically."
-                    : page === "creator"
-                      ? "Your strategies, versions and copy revenue in one place."
-                      : "Open the versions you bought, adapt them to your risk profile and create a paper portfolio."}
-            </p>
+                  : page === "creator"
+                    ? "Your strategies, versions and copy revenue in one place."
+                    : "Open the versions you bought, adapt them to your risk profile and create a paper portfolio."}
+            </p>}
           </div>
           {page === "discover" && (
             <Button asChild>

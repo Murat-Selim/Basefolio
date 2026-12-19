@@ -94,8 +94,8 @@ function ReportView({ run, day, onApply }: { run: AgentRunView; day: number; onA
         </section>
       </div>
       {r.suggestions.length > 0 && (
-        <section className="flex flex-col gap-2" aria-label="Paper portfolio suggestions">
-          <h4 className="eyebrow">Paper portfolio suggestions</h4>
+        <section className="flex flex-col gap-2" aria-label="Portfolio suggestions">
+          <h4 className="eyebrow">Portfolio suggestions</h4>
           {r.suggestions.map((sg) => {
             const done = run.applied.includes(sg.id);
             return (
@@ -109,11 +109,11 @@ function ReportView({ run, day, onApply }: { run: AgentRunView; day: number; onA
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
                     </span>
-                  ) : <Button size="sm" variant="outline" onClick={() => setConfirm(sg.id)}>Apply to paper portfolio</Button>}
+                  ) : <Button size="sm" variant="outline" onClick={() => setConfirm(sg.id)}>Apply to portfolio</Button>}
                 </div>
                 <p className="text-xs text-muted-foreground">{sg.reason}</p>
                 <p className="font-mono text-xs">{sg.allocation.map((a) => `${a.token} ${pct(a.bps)}`).join(" · ")}</p>
-                {confirm === sg.id && <p className="text-xs text-muted-foreground">Paper only: the new target is bought at today&apos;s simulated prices. No real trade or payment.</p>}
+                {confirm === sg.id && <p className="text-xs text-muted-foreground">The new target is bought at today&apos;s simulated prices. No real trade or payment.</p>}
               </div>
             );
           })}
@@ -171,7 +171,7 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
     const body = await r.json();
     if (!r.ok) { setError(body.error ?? "The suggestion could not be applied."); return; }
     setRuns((x) => x.map((y) => (y.id === runId ? { ...y, applied: [...y.applied, suggestionId] } : y)));
-    await onPortfolioChanged("Agent suggestion applied to your paper portfolio with your approval.");
+    await onPortfolioChanged("Agent suggestion applied to your portfolio with your approval.");
   }
 
   const shown = runs.find((r) => r.id === active) ?? null;
@@ -182,7 +182,7 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Bot className="size-5 text-primary" aria-hidden="true" />Portfolio agents</CardTitle>
         <CardDescription>
-          Two agents read your Base mainnet wallet and paper portfolios and suggest changes. Each run is paid with x402: you sign a USDC transfer in your wallet; it is settled only if the report is produced.
+          Two agents read your Base mainnet wallet and portfolios and suggest changes. Each run is paid with x402: you sign a USDC transfer in your wallet; it is settled only if the report is produced.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
