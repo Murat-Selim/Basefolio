@@ -30,14 +30,12 @@ import {
   Copy,
   CircleHelp,
   LogOut,
-  ExternalLink,
   LoaderCircle,
   TrendingUp,
   CircleDollarSign,
   Compass,
   ChartNoAxesCombined,
   LayoutDashboard,
-  ShoppingBag,
   CalendarClock,
   LifeBuoy,
   Scale,
@@ -128,7 +126,6 @@ const navigation = [
   { key: "build", label: "Build & Publish", href: "/build", icon: Sparkles },
   { key: "portfolio", label: "My Portfolio", href: "/portfolio", icon: ChartNoAxesCombined },
   { key: "creator", label: "Creator Dashboard", href: "/creator", icon: LayoutDashboard },
-  { key: "purchases", label: "My Purchases", href: "/purchases", icon: ShoppingBag },
 ];
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(
@@ -1133,9 +1130,7 @@ export function Workspace({ page }: { page: string }) {
         ? "My Portfolio"
         : page === "creator"
           ? "Creator Dashboard"
-          : page === "purchases"
-            ? "My Purchases"
-            : "Strategy marketplace";
+          : "Strategy marketplace";
   const purchased =
     selected &&
     ownPurchases.find(
@@ -1248,9 +1243,7 @@ export function Workspace({ page }: { page: string }) {
                 ? "Create → Publish → Copy → Earn. Discover strategies and adapt them to your risk profile. You stay in control."
                 : page === "build"
                   ? "Turn your idea into an allocation, validate the risk rules and publish your strategy."
-                  : page === "creator"
-                    ? "Your strategies, versions and copy revenue in one place."
-                    : "Open the versions you bought, adapt them to your risk profile and create a paper portfolio."}
+                  : "Your strategies, versions and copy revenue in one place."}
             </p>}
           </div>
           {page === "discover" && (
@@ -1683,65 +1676,13 @@ export function Workspace({ page }: { page: string }) {
             </Card>
           </div>
         )}
-        {(page === "purchases" || page === "creator" || page === "portfolio") &&
+        {(page === "creator" || page === "portfolio") &&
           !user && (
             <NoData
               title="Sign in to your workspace"
               description="Connect your wallet or pick a local demo account. Data is kept separate per account."
             />
           )}
-        {page === "purchases" &&
-          user &&
-          (ownPurchases.length ? (
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {ownPurchases.map((p) => {
-                const s = strategies.find((x) => x.id === p.strategyId);
-                return (
-                  s && (
-                    <Card key={p.id}>
-                      <CardHeader>
-                        <Badge variant="outline" className="w-fit">
-                          {p.mode}
-                        </Badge>
-                        <CardTitle>{s.name}</CardTitle>
-                        <CardDescription>
-                          {new Date(p.createdAt).toLocaleDateString("tr-TR")} ·{" "}
-                          {formatUsdc(p.price)} USDC
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <p className="text-sm text-muted-foreground">
-                          The version you bought stays yours. New versions require separate access.
-                        </p>
-                        {p.txHash && (
-                          <a
-                            className="mt-3 flex items-center gap-2 text-sm text-primary"
-                            target="_blank"
-                            rel="noreferrer"
-                            href={`${networkFor(p.mode).explorer}/tx/${p.txHash}`}
-                          >
-                            View transaction
-                            <ExternalLink className="size-3" />
-                          </a>
-                        )}
-                      </CardContent>
-                      <CardFooter>
-                        <Button onClick={() => openStrategy(s, p.version)}>
-                          <SlidersHorizontal data-icon="inline-start" />
-                          Personalize & apply
-                        </Button>
-                      </CardFooter>
-                    </Card>
-                  )
-                );
-              })}
-            </div>
-          ) : (
-            <NoData
-              title="No purchases yet"
-              description="Pick a strategy in Discover. Versions you buy will appear here."
-            />
-          ))}
         {page === "creator" && user && (
           <>
             <div className="mb-7 grid gap-4 sm:grid-cols-3">
