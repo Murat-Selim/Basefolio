@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, Landmark, RefreshCw, Scale
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AnimatedNumber, Bar, Donut, stagger, tokenClass } from "@/components/motion";
@@ -101,9 +101,6 @@ export function WalletHoldings() {
             <span className={cn("live-dot", !data && "opacity-40")} aria-hidden="true" />
             Wallet on Base mainnet
           </CardTitle>
-          <CardDescription>
-            Read-only: stock tokens and USDC in your wallet, Aerodrome pools, Morpho and Aave V4. Valued with Chainlink NAV prices; pool and DEX prices can differ.
-          </CardDescription>
         <CardAction>
           <Button size="sm" variant="outline" disabled={loading} onClick={load}>
             <RefreshCw data-icon="inline-start" className={loading ? "animate-spin" : undefined} />
@@ -192,9 +189,6 @@ export function WalletHoldings() {
                 <ul className="grid gap-2 lg:grid-cols-2">{g.items.map((p) => <PositionRow key={`${p.protocol}:${p.kind}:${p.ref ?? p.label}`} p={p} index={order++} />)}</ul>
               </section>
             ))}
-            <p className="text-xs text-muted-foreground">
-              Block {data.block} · read {new Date(data.readAt).toLocaleString()} · only wallet balances can be rebalanced; pool and lending positions are counted but never moved.
-            </p>
           </>
         )}
         {data && <Warnings items={data.warnings} />}
