@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Landmark, RefreshCw, Scale, Waves, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Landmark, RefreshCw, Waves, Wallet } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,15 +11,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AnimatedNumber, Bar, Donut, stagger, tokenClass } from "@/components/motion";
 import { cn } from "@/lib/utils";
 import { tokenName } from "@/lib/assets";
-import type { Allocation, Policy } from "@/lib/domain";
 import { DECIMALS, type Asset, type Position, type RebalancePlan, type WalletSnapshot } from "@/lib/holdings";
+import type { SleeveView, ValuedAmount } from "@/lib/sleeves";
 
-// Real Base mainnet holdings (read-only) and a rebalance plan. Basefolio places no trades.
-const usd = (v: string | bigint) => {
+// Real Base mainnet holdings (read-only) and shared plan views. Basefolio places no trades.
+export const usd = (v: string | bigint) => {
   const n = Number(formatUnits(BigInt(v), 6));
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
-const qty = (asset: Asset, units: string) => {
+export const qty = (asset: Asset, units: string) => {
   const n = Number(formatUnits(BigInt(units), DECIMALS[asset])), min = asset === "USDC" ? 0.01 : 0.000001;
   if (n !== 0 && Math.abs(n) < min) return `<${min}`;
   return n.toLocaleString("en-US", { maximumFractionDigits: asset === "USDC" ? 2 : 6 });
@@ -28,14 +28,14 @@ const pct = (bps: number) => `${(bps / 100).toFixed(1)}%`;
 const protocolName: Record<Position["protocol"], string> = { wallet: "Wallet", aerodrome: "Aerodrome", morpho: "Morpho", aave: "Aave V4" };
 const protocolIcon = { wallet: Wallet, aerodrome: Waves, morpho: Landmark, aave: Landmark } as const;
 
-async function getJson<T>(path: string, body?: unknown): Promise<T> {
+export async function getJson<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/${path}`, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error ?? "The request could not be completed.");
   return data;
 }
 
-function Warnings({ items }: { items: string[] }) {
+export function Warnings({ items }: { items: string[] }) {
   if (!items.length) return null;
   return (
     <Alert>
@@ -79,17 +79,30 @@ function PositionRow({ p, index }: { p: Position; index: number }) {
   );
 }
 
-const toNum = (v: string) => Number(formatUnits(BigInt(v), 6));
-const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const toNum = (v: string) => Number(formatUnits(BigInt(v), 6));
+export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function WalletHoldings() {
-  const [data, setData] = useState<WalletSnapshot | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true);
-  const [active, setActive] = useState<string | null>(null);
+export type LinkedSleeve = SleeveView & { name: string; latestVersion: number };
+export type WalletData = WalletSnapshot & { sleeves: LinkedSleeve[]; free: ValuedAmount[] };
+export interface WalletState { data: WalletData | null; error: string; loading: boolean; load: () => Promise<void> }
+// One wallet read shared by the holdings card, the linked strategies and the agents.
+export function useWallet(user: string | null): WalletState {
+  const [data, setData] = useState<WalletData | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(!!user);
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const id = ++latest.current;
+    if (!user) { setData(null); setLoading(false); return; }
     setLoading(true); setError("");
-    try { setData(await getJson<WalletSnapshot>("wallet/holdings")); } catch (e) { setError((e as Error).message); } finally { setLoading(false); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
+    try { const next = await getJson<WalletData>("wallet/holdings"); if (id === latest.current) setData(next); }
+    catch (e) { if (id === latest.current) setError((e as Error).message); }
+    finally { if (id === latest.current) setLoading(false); }
+  }, [user]);
+  useEffect(() => { setData(null); load(); }, [load]);
+  return { data, error, loading, load };
+}
+
+export function WalletHoldings({ data, error, loading, load }: WalletState) {
+  const [active, setActive] = useState<string | null>(null);
   const groups = data ? (["wallet", "aerodrome", "morpho", "aave"] as const).map((k) => ({ k, items: data.positions.filter((p) => p.protocol === k) })).filter((g) => g.items.length) : [];
   const gross = data ? data.exposure.reduce((s, e) => s + Math.max(0, toNum(e.value)), 0) : 0;
   const share = (v: string) => (gross > 0 ? (Math.max(0, toNum(v)) / gross) * 100 : 0);
@@ -102,7 +115,7 @@ export function WalletHoldings() {
             Wallet on Base mainnet
           </CardTitle>
         <CardAction>
-          <Button size="sm" variant="outline" disabled={loading} onClick={load}>
+          <Button size="sm" variant="outline" disabled={loading} onClick={() => load()}>
             <RefreshCw data-icon="inline-start" className={loading ? "animate-spin" : undefined} />
             Refresh
           </Button>
@@ -197,62 +210,39 @@ export function WalletHoldings() {
   );
 }
 
-export function WalletPlan({ strategyId, version, policy }: { strategyId: string; version: number; policy: Policy }) {
-  const [result, setResult] = useState<{ allocation: Allocation; plan: RebalancePlan } | null>(null);
-  const [error, setError] = useState(""), [loading, setLoading] = useState(false);
-  useEffect(() => { setResult(null); setError(""); }, [strategyId, version, policy]);
-  async function load() {
-    setLoading(true); setError("");
-    try { setResult(await getJson(`strategies/${strategyId}/wallet-plan`, { version, policy })); } catch (e) { setError((e as Error).message); } finally { setLoading(false); }
-  }
-  const plan = result?.plan;
+export function PlanTrades({ plan }: { plan: RebalancePlan }) {
+  if (!plan.trades.length) return null;
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
-      <div>
-        <p className="text-sm font-medium">Plan for my wallet</p>
-        <p className="text-xs leading-5 text-muted-foreground">
-          Compares your Base mainnet holdings with this version, adapted to your risk settings, and lists the buys and sells that would match it. Basefolio places no trades.
-        </p>
-      </div>
-      <Button variant="outline" disabled={loading} onClick={load}>
-        <Scale data-icon="inline-start" />
-        {loading ? "Reading wallet…" : result ? "Recalculate plan" : "Plan rebalance for my wallet"}
-      </Button>
-      {error && <Alert variant="destructive"><AlertTriangle /><AlertTitle>No plan</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-      {plan && (
-        <>
-          <p className="fade-in text-xs text-muted-foreground">Portfolio counted: {usd(plan.totalValue)} (wallet, pools and lending, minus debt).</p>
-          {plan.trades.length > 0 ? (
-            <ul className="divide-y divide-border rounded-lg border border-border">
-              {plan.trades.map((t, i) => (
-                <li key={`${t.side}:${t.token}`} className="rise flex items-center justify-between gap-3 px-3 py-2 text-sm" style={stagger(i)}>
-                  <span className="flex items-center gap-2">
-                    {t.side === "buy" ? <ArrowUpRight className="size-4 text-success" aria-hidden="true" /> : <ArrowDownRight className="size-4 text-destructive" aria-hidden="true" />}
-                    <span className="font-medium">{t.side === "buy" ? "Buy" : "Sell"} {t.token}</span>
-                    <span className="text-xs text-muted-foreground">≈ {qty(t.token, t.units)}</span>
-                  </span>
-                  <span className="font-mono">{usd(t.value)}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <ul className="flex flex-col gap-2.5" aria-label="Weights before and after the plan">
-            {plan.rows.map((r, i) => (
-              <li key={r.token} className="fade-in flex flex-col gap-1" style={stagger(i)}>
-                <span className="flex items-center justify-between gap-3 text-xs">
-                  <span className="flex items-center gap-2"><span className={cn("size-2 rounded-full", tokenClass(r.token))} /><span className="font-medium">{r.token}</span></span>
-                  <span className="font-mono text-muted-foreground">
-                    {pct(r.currentBps)} → <span className="text-foreground">{pct(r.afterBps)}</span> · target {pct(r.targetBps)}
-                  </span>
-                </span>
-                <Bar asset={r.token} free={r.afterBps / 100} target={r.targetBps / 100} index={i} />
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">Wallet USDC: {usd(plan.usdcBefore)} → {usd(plan.usdcAfter)}. Amounts use NAV prices; swap prices, slippage and gas will differ.</p>
-          <Warnings items={plan.warnings} />
-        </>
-      )}
-    </div>
+    <ul className="divide-y divide-border rounded-lg border border-border">
+      {plan.trades.map((t, i) => (
+        <li key={`${t.side}:${t.token}`} className="rise flex items-center justify-between gap-3 px-3 py-2 text-sm" style={stagger(i)}>
+          <span className="flex items-center gap-2">
+            {t.side === "buy" ? <ArrowUpRight className="size-4 text-success" aria-hidden="true" /> : <ArrowDownRight className="size-4 text-destructive" aria-hidden="true" />}
+            <span className="font-medium">{t.side === "buy" ? "Buy" : "Sell"} {t.token}</span>
+            <span className="text-xs text-muted-foreground">≈ {qty(t.token, t.units)}</span>
+          </span>
+          <span className="font-mono">{usd(t.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// `current` shows where the holdings are now; otherwise the bars show the state after the plan.
+export function PlanWeights({ plan, current = false }: { plan: RebalancePlan; current?: boolean }) {
+  return (
+    <ul className="flex flex-col gap-2.5" aria-label={current ? "Current weights and targets" : "Weights before and after the plan"}>
+      {plan.rows.map((r, i) => (
+        <li key={r.token} className="fade-in flex flex-col gap-1" style={stagger(i)}>
+          <span className="flex items-center justify-between gap-3 text-xs">
+            <span className="flex items-center gap-2"><span className={cn("size-2 rounded-full", tokenClass(r.token))} /><span className="font-medium">{r.token}</span></span>
+            <span className="font-mono text-muted-foreground">
+              {current ? <span className="text-foreground">{pct(r.currentBps)}</span> : <>{pct(r.currentBps)} → <span className="text-foreground">{pct(r.afterBps)}</span></>} · target {pct(r.targetBps)}
+            </span>
+          </span>
+          <Bar asset={r.token} free={(current ? r.currentBps : r.afterBps) / 100} target={r.targetBps / 100} index={i} />
+        </li>
+      ))}
+    </ul>
   );
 }

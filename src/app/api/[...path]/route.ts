@@ -9,7 +9,8 @@ import { appMode, transact } from "@/lib/server/store";
 import { isOnchain, networkFor } from "@/lib/network";
 import { buyHoldings, dayDate, dayIndex, rebalance, valuate } from "@/lib/paper";
 import { chainClient, contractAddresses, marketplaceAbi, registryAbi } from "@/lib/chain";
-import { planRebalance } from "@/lib/holdings";
+import type { WalletSnapshot } from "@/lib/holdings";
+import { MIN_SLEEVE_USDC, freeHoldings, isShort, proposeHoldings, sleevePlan, sleeveSnapshot, viewSleeves } from "@/lib/sleeves";
 import { readWallet } from "@/lib/server/wallet";
 import { AGENTS, type AgentKind, type AgentPortfolio } from "@/lib/agents";
 import { agentInfo, buildReport, checkPayment, facilitator, paymentRequired, requirements } from "@/lib/server/agents";
@@ -50,6 +51,44 @@ function agentPortfolios(s:State,user:string):AgentPortfolio[] {
 }
 // The stored run without internal fields; the nonce stays server-side.
 const publicRun=(r:NonNullable<State["agentRuns"]>[number])=>({id:r.id,agent:r.agent,amount:r.amount,payTo:r.payTo,status:r.status,failure:r.failure,tx:r.tx,report:r.report,applied:r.applied ?? [],createdAt:r.createdAt});
+// Sleeves: the parts of a wallet linked to copied strategies (src/lib/sleeves.ts). Bookkeeping only.
+const sleevesOf=(s:State,user:string)=>(s.sleeves ?? []).filter(x=>x.user===user);
+function sleeveViews(s:State,user:string,snapshot:WalletSnapshot) {
+  return viewSleeves(sleevesOf(s,user),snapshot).map(v=>{ const item=s.strategies.find(x=>x.id===v.strategyId); return {...v,name:item?.name ?? "Strategy",latestVersion:item?.versions.at(-1)?.version ?? v.version}; });
+}
+const sleeveSchema=z.object({strategyId:z.string(),version:z.number().int().positive(),policy:policySchema,amount:z.string(),tokens:z.array(z.enum(TOKENS)).max(TOKENS.length).optional()});
+// Preview or save the link between a purchased version and part of the wallet. There is one sleeve
+// per strategy, so saving again (new amount, version or limits) replaces it.
+async function sleeveRoute(req:NextRequest,body:Record<string,unknown>,save:boolean) {
+  if(save && body.approved!==true) throw new ApiError("Linking a strategy to your wallet requires explicit approval.");
+  const input=sleeveSchema.parse(body), amount=parseUsdc(input.amount);
+  if(amount<MIN_SLEEVE_USDC) throw new ApiError("Link at least 10 USDC of value.");
+  const {user,allocation}=await transact(async s=>{
+    const user=walletUser(req,s), item=strategy(s,input.strategyId), v=safeVersion(item,input.version);
+    if(!await allowed(user,item,v.version,s)) throw new ApiError("Purchase this version first.",403);
+    const allocation=personalize(v.allocation,input.policy), errors=validateAllocation(allocation,input.policy);
+    if(errors.length) throw new ApiError(errors.join(" "));
+    return {user,allocation};
+  });
+  const snapshot=await readWallet(user);
+  const result=await transact(s=>{
+    const mine=sleevesOf(s,user), old=mine.find(x=>x.strategyId===input.strategyId);
+    // Other sleeves keep their tokens; the one being replaced gives its own back first.
+    const free=freeHoldings(snapshot,mine.filter(x=>x!==old));
+    const tokens=input.tokens ?? allocation.map(a=>a.token);
+    const proposal=proposeHoldings({allocation,amount,free,prices:snapshot.prices,tokens});
+    if(!save) {
+      const current=old && viewSleeves(mine,snapshot).find(x=>x.id===old.id);
+      return {allocation,free,proposal,short:isShort(proposal),plan:sleevePlan(allocation,proposal.holdings,snapshot.prices),replaces:current?{version:current.version,value:current.value}:null};
+    }
+    if(isShort(proposal)) throw new ApiError("The free tokens you chose do not cover this amount. Lower it or choose more tokens.",409);
+    const now=new Date().toISOString(), holdings=proposal.holdings.map(({asset,units})=>({asset,units}));
+    const next={id:old?.id ?? randomUUID(),user,strategyId:input.strategyId,version:input.version,allocation,policy:input.policy,holdings,createdAt:old?.createdAt ?? now,updatedAt:now};
+    s.sleeves=[...(s.sleeves ?? []).filter(x=>x!==old),next];
+    return {sleeve:sleeveViews(s,user,snapshot).find(x=>x.id===next.id)};
+  });
+  return NextResponse.json(result,{headers:{"Cache-Control":"no-store"}});
+}
 async function setRun(id:string,update:(r:NonNullable<State["agentRuns"]>[number])=>void) {
   await transact(s=>{ const r=s.agentRuns?.find(x=>x.id===id); if(r) update(r); });
 }
@@ -57,8 +96,9 @@ async function setRun(id:string,update:(r:NonNullable<State["agentRuns"]>[number
 // reserve the nonce, run the agent, settle, and only then return the report with PAYMENT-RESPONSE.
 async function agentRoute(req:NextRequest,body:Record<string,unknown>,kind:AgentKind,resourceUrl:string) {
   if(appMode()!=="mainnet") throw new ApiError("Agents run on Base mainnet only; this server is not in mainnet mode.",409);
-  const policy=policySchema.parse(body.policy);
-  const user=await transact(s=>walletUser(req,s));
+  const sleeveId=z.string().optional().parse(body.sleeveId), wholePolicy=sleeveId?undefined:policySchema.parse(body.policy);
+  const findSleeve=(s:State,user:string)=>{ if(!sleeveId) return undefined; const x=sleevesOf(s,user).find(x=>x.id===sleeveId); if(!x) throw new ApiError("This strategy is no longer linked to your wallet.",404); return x; };
+  const user=await transact(s=>{ const user=walletUser(req,s); findSleeve(s,user); return user; });
   const unpaid=(error:string,status=402)=>{ const pr=paymentRequired(resourceUrl,kind,error); return NextResponse.json({error,paymentRequired:pr},{status,headers:{[HEADER_REQUIRED]:encodeHeader(pr),"Cache-Control":"no-store"}}); };
   const header=req.headers.get(HEADER_SIGNATURE);
   if(!header) return unpaid("Payment required.");
@@ -79,7 +119,14 @@ async function agentRoute(req:NextRequest,body:Record<string,unknown>,kind:Agent
     return agentPortfolios(s,user);
   });
   let report;
-  try { report=await buildReport(kind,{snapshot:await readWallet(user),policy,portfolios}); }
+  try {
+    const snapshot=await readWallet(user);
+    if(sleeveId) {
+      const v=await transact(s=>{ findSleeve(s,user); return sleeveViews(s,user,snapshot).find(x=>x.id===sleeveId)!; });
+      if(v.value==="0") throw new Error("the linked part of the wallet is empty");
+      report=await buildReport(kind,{snapshot:sleeveSnapshot(v,snapshot),policy:v.policy,portfolios:[],sleeve:{sleeveId:v.id,name:v.name,version:v.version,allocation:v.allocation}});
+    } else report=await buildReport(kind,{snapshot,policy:wholePolicy!,portfolios});
+  }
   catch(e) { await setRun(runId,r=>{r.status="failed"; r.failure="The agent could not finish; no payment was settled.";}); if(e instanceof ConfigError) throw e; throw new ApiError(`The agent could not finish (${e instanceof Error?e.message:"error"}). Nothing was charged.`,502); }
   let settled;
   try { settled=await fac.settle(payload,reqs); }
@@ -156,24 +203,11 @@ async function handle(req:NextRequest) {
   // Wallet reads go to Base mainnet outside the storage transaction (it may be retried on conflict).
   if(req.method==="GET" && route==="wallet/holdings") {
     const user=await transact(s=>walletUser(req,s));
-    return NextResponse.json(await readWallet(user),{headers:{"Cache-Control":"no-store"}});
-  }
-  const planMatch=route.match(/^strategies\/([^/]+)\/wallet-plan$/);
-  if(planMatch) {
-    if(req.method!=="POST") throw new ApiError("Method not supported.",405);
-    const policy=policySchema.parse(body.policy);
-    const {user,allocation,version}=await transact(async s=>{
-      const user=walletUser(req,s), item=strategy(s,planMatch[1]);
-      const n=z.coerce.number().int().positive().parse(body.version ?? item.versions.at(-1)!.version), v=safeVersion(item,n);
-      if(!await allowed(user,item,n,s)) throw new ApiError("Purchase this version first.",403);
-      const allocation=personalize(v.allocation,policy), errors=validateAllocation(allocation,policy);
-      if(errors.length) throw new ApiError(errors.join(" "));
-      return {user,allocation,version:n};
-    });
     const snapshot=await readWallet(user);
-    // A plan only: Basefolio places no trades. Policy validation already ran on the target allocation.
-    return NextResponse.json({version,allocation,plan:planRebalance({target:allocation,exposure:snapshot.exposure,prices:snapshot.prices}),snapshot},{headers:{"Cache-Control":"no-store"}});
+    const linked=await transact(s=>({sleeves:sleeveViews(s,user,snapshot),free:freeHoldings(snapshot,sleevesOf(s,user))}));
+    return NextResponse.json({...snapshot,...linked},{headers:{"Cache-Control":"no-store"}});
   }
+  if(req.method==="POST" && (route==="sleeves" || route==="sleeves/preview")) return sleeveRoute(req,body,route==="sleeves");
   const agentMatch=route.match(/^agents\/([a-z]+)\/run$/);
   if(agentMatch) {
     if(req.method!=="POST") throw new ApiError("Method not supported.",405);
@@ -249,6 +283,12 @@ async function handle(req:NextRequest) {
       const days=z.number().int().min(1).max(90).parse(body.days), next=(s.paperOffsetDays ?? 0)+days;
       if(next>3650) throw new ApiError("The simulation can be advanced by at most 10 years.");
       s.paperOffsetDays=next; return {day:paperDay(s),date:dayDate(paperDay(s)),offsetDays:next};
+    }
+    const unlinkMatch=route.match(/^sleeves\/([^/]+)\/unlink$/);
+    if(unlinkMatch) {
+      if(req.method!=="POST") throw new ApiError("Method not supported.",405);
+      const x=sleevesOf(s,user).find(x=>x.id===unlinkMatch[1]); if(!x) throw new ApiError("Linked strategy not found.",404);
+      s.sleeves=s.sleeves!.filter(y=>y!==x); return {ok:true};
     }
     if(req.method==="GET" && route==="agents/runs") return {runs:(s.agentRuns ?? []).filter(r=>r.user===user && r.status!=="pending").slice(-20).reverse().map(publicRun)};
     const applyMatch=route.match(/^portfolios\/([^/]+)\/apply-suggestion$/);

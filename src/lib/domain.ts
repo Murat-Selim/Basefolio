@@ -64,7 +64,7 @@ export interface AgentRun {
   status: "pending" | "paid" | "failed"; failure?: string; tx?: string; report?: import("./agents").AgentReport;
   applied?: string[]; createdAt: string;
 }
-export interface State { strategies: Strategy[]; purchases: Purchase[]; portfolios: Portfolio[]; sessions: Session[]; challenges: Challenge[]; paperOffsetDays?: number; agentRuns?: AgentRun[] }
+export interface State { strategies: Strategy[]; purchases: Purchase[]; portfolios: Portfolio[]; sessions: Session[]; challenges: Challenge[]; paperOffsetDays?: number; agentRuns?: AgentRun[]; sleeves?: import("./sleeves").Sleeve[] }
 export type PublicStrategy = Omit<Strategy, "versions"> & { latestVersion: number; versionNumbers: number[]; copies: number; score: number };
 export function publicStrategy(s: Strategy, purchases: Purchase[]): PublicStrategy {
   const { versions, ...rest } = s;

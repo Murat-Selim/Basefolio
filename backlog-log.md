@@ -167,3 +167,19 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Kullanıcı isteği: builder code `bc_av22jpw6` işlemlere eklensin.
 - Kod: `src/lib/chain.ts` içinde `BUILDER_CODE` ve `BUILDER_DATA_SUFFIX`; `workspace.tsx` `write()` artık `writeContract` çağrısına `dataSuffix` veriyor (strateji oluşturma, fiyat güncelleme, sürüm yayınlama/geri çekme, USDC approve, kopya satın alma — tüm uygulama işlemleri bu tek yoldan geçer).
 - Doğrulama: verilen suffix `ox/erc8021` `Attribution.toDataSuffix` çıktısıyla birebir aynı. `tests/builder-code.test.ts` (encoding eşleşmesi, `purchaseCopy` calldata'sından kodun geri çözülmesi) geçti; typecheck geçti. Cüzdanla gerçek işlem gönderilmedi.
+
+## 2026-12-18/19 — Arayüz sadeleştirmeleri
+- Kullanıcı istekleriyle: sayfa başlığı ve altbilgiden ağ/mod etiketleri kaldırıldı (`cf44eff`); navbar'da yeni Basefolio logosu (`b379ef1`); My Portfolio cüzdan kartındaki açıklama notları kaldırıldı (`45a267d`); yeni logo favicon/apple-icon oldu, portföy ve ajan paneli metinleri kısaltıldı (`8de8020`); My Purchases sayfası kaldırıldı (`64f98be`).
+- Bu kayıt sonradan, git geçmişinden yazıldı. `next-env.d.ts` değişikliği dev sunucusundan geliyor; commit edilmez.
+- Açık kalan: AGENT-02 için `.env.local`'de `CDP_*` anahtarı yok; canlı 0.10 USDC x402 ödemesi kullanıcının CDP API anahtarını bekliyor.
+
+## 2026-12-20 — Aerodrome router ve likidite kontrolü
+- Kullanıcıyla ürün yönü konuşuldu: kopyalanan strateji cüzdanda bir "dilim" olarak takip edilsin, dengeleme tek onaylı swap ile yapılsın. Kullanıcı EIP-5792 desteklemeyen cüzdanları sordu; her cüzdanda çalışan tek işlemli yol araştırıldı.
+- `scripts/liquidity-check.ts` (yeni, salt-okur): router kodları, `multicall` varlığı ve Aerodrome quoter'larıyla $100/$1k/$10k alım-satımın NAV'a göre maliyeti.
+- Sonuç: tüm kullanılabilir hisse havuzları CL3'te, CL3 SwapRouter `multicall` destekliyor. Likidite sığ: ~$100 sorunsuz, $1k yalnız AAPLc/METAc/SPCXc'de kabul edilebilir, NVDAc/SNDKc havuz fiyatı NAV'dan kopuk. Ölçüm Cumartesi (piyasa kapalı). Kod değişikliği yok; rapor `reports/2026-12-20-aerodrome-liquidity.md`.
+
+## 2026-12-23 — SLEEVE-01 strateji–cüzdan bağlantısı (1. aşama)
+- Kullanıcı kararı: kopya ayrı bir paper portföy olarak durmasın, cüzdanın bir dilimi olsun; önce swap olmadan.
+- Kod: `src/lib/sleeves.ts`, `State.sleeves`, API `POST sleeves/preview`, `POST sleeves` (açık onay; tekrar kaydetmek değiştirir), `POST sleeves/:id/unlink`; `GET wallet/holdings` artık dilimleri ve serbest bakiyeyi de döner. `agents/:kind/run` `sleeveId` kabul eder; boş dilimde ücret alınmaz; AI metni strateji hedefini değiştiremez. Arayüz: `src/components/sleeves.tsx`, strateji penceresinde "Link to my wallet", My Portfolio'da "Strategies in my wallet", ajan panelinde kapsam seçimi. Eski "Plan for my wallet" bunun yerine kaldırıldı.
+- Doğrulama: `tests/sleeves.test.ts` (5 test), tüm testler (36 uygulama + 1 kontrat), typecheck, `next build` (ilk deneme UPG-01 uyarısıyla durdu). Tarayıcı: demo mod, sahte zincir verisi, masaüstü ve 375 px; bağlama, yeniden eşleştirme, kaldırma. Gerçek cüzdanla ve canlı ajan ödemesiyle denenmedi.
+- Sınırlar: başka yerde yapılan işlem otomatik algılanmaz, "Match again" gerekir. Kâr/zarar gösterilmez.

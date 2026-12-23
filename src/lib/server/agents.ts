@@ -102,7 +102,8 @@ export async function withProvider(kind: AgentKind, ctx: AgentContext, report: A
     if (!r.ok) throw new Error(`status ${r.status}`);
     const out = providerResponse.parse(await r.json());
     const next: AgentReport = { ...report, source: "provider", explanation: out.explanation, summary: out.summary || report.summary };
-    if (out.allocation) {
+    // A linked strategy's target is the creator's; the AI text may explain it but not replace it.
+    if (out.allocation && !(ctx.sleeve && kind === "strategy")) {
       const errors = validateAllocation(out.allocation, ctx.policy);
       if (errors.length) next.notes = [...next.notes, `The AI allocation was rejected by the Policy Validator (${errors.join(" ")}); the rules-based allocation is shown.`];
       else { next.allocation = out.allocation; next.walletPlan = planRebalance({ target: out.allocation, exposure: ctx.snapshot.exposure, prices: ctx.snapshot.prices }); }

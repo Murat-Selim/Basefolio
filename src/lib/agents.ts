@@ -17,7 +17,10 @@ export interface AgentPortfolio {
   id: string; name: string; allocation: Allocation; policy: Policy; value: string;
   driftBps: number; maxDrawdownBps: number; currentDrawdownBps: number; returnBps: number;
 }
-export interface AgentContext { snapshot: WalletSnapshot; policy: Policy; portfolios: AgentPortfolio[] }
+// With a sleeve the agents see only the part of the wallet linked to one strategy, and that
+// strategy's allocation is the target; without one they look at the whole wallet.
+export interface AgentScope { sleeveId: string; name: string; version: number }
+export interface AgentContext { snapshot: WalletSnapshot; policy: Policy; portfolios: AgentPortfolio[]; sleeve?: AgentScope & { allocation: Allocation } }
 export type Severity = "high" | "medium" | "low" | "info";
 export interface Finding { severity: Severity; title: string; detail: string }
 export interface PaperSuggestion { id: string; portfolioId: string; name: string; kind: "rebalance" | "derisk"; allocation: Allocation; reason: string }
@@ -25,6 +28,7 @@ export interface AgentReport {
   agent: AgentKind; source: "rules" | "provider"; summary: string; explanation: string;
   allocation: Allocation; walletPlan: RebalancePlan; findings: Finding[];
   score?: number; level?: "Low" | "Moderate" | "High"; suggestions: PaperSuggestion[]; notes: string[];
+  scope?: AgentScope;
 }
 
 const CORE: Allocation = [{ token: "NVDAc", bps: 2500 }, { token: "AAPLc", bps: 2000 }, { token: "MSFTc", bps: 2000 }, { token: "GOOGLc", bps: 1500 }, { token: "AMZNc", bps: 2000 }];
@@ -41,6 +45,7 @@ export function currentWeights(s: WalletSnapshot): { token: Token; bps: number; 
 // Source mix before the policy is applied: the strategies the user follows (by paper value),
 // otherwise the stocks already held, otherwise a broad core basket.
 export function sourceAllocation(ctx: AgentContext): { allocation: Allocation; basis: string } {
+  if (ctx.sleeve) return { allocation: ctx.sleeve.allocation, basis: `${ctx.sleeve.name} v${ctx.sleeve.version}, the strategy linked to this part of your wallet` };
   const followed = ctx.portfolios.filter(p => big(p.value) > 0n);
   if (followed.length) {
     const total = followed.reduce((s, p) => s + big(p.value), 0n), acc = new Map<Token, bigint>();
@@ -125,4 +130,10 @@ export function riskAgent(ctx: AgentContext): AgentReport {
   };
 }
 
-export const runAgent = (kind: AgentKind, ctx: AgentContext) => (kind === "strategy" ? strategyAgent(ctx) : riskAgent(ctx));
+export function runAgent(kind: AgentKind, ctx: AgentContext): AgentReport {
+  const report = kind === "strategy" ? strategyAgent(ctx) : riskAgent(ctx);
+  if (!ctx.sleeve) return report;
+  const { sleeveId, name, version } = ctx.sleeve;
+  const notes = kind === "risk" ? [...report.notes, "Only the part of your wallet linked to this strategy was checked. Pools, lending positions and debt are covered by a whole-wallet run."] : report.notes;
+  return { ...report, notes, scope: { sleeveId, name, version } };
+}

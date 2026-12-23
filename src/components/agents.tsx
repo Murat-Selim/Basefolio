@@ -6,6 +6,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AnimatedNumber, Bar, stagger, tokenClass } from "@/components/motion";
@@ -127,16 +129,20 @@ function ReportView({ run, day, onApply }: { run: AgentRunView; day: number; onA
   );
 }
 
-export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
+export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, onPortfolioChanged }: {
   info: AgentsInfo; day: number;
+  sleeves: { id: string; name: string; version: number; policy: Policy }[]; scope: string; onScope: (sleeveId: string) => void;
   signPayment: (required: PaymentRequired) => Promise<string>;
   onPortfolioChanged: (message: string) => Promise<void>;
 }) {
   const [risk, setRisk] = useState<Risk>("Balanced");
   const [runs, setRuns] = useState<AgentRunView[]>([]), [active, setActive] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ kind: AgentKind; required: PaymentRequired } | null>(null);
+  const [pending, setPending] = useState<{ kind: AgentKind; required: PaymentRequired; request: unknown; target: string } | null>(null);
   const [busy, setBusy] = useState<AgentKind | null>(null), [error, setError] = useState("");
-  const policy: Policy = { risk, ...riskLimits[risk] };
+  // A linked strategy brings its own limits; the whole wallet uses the ones chosen here.
+  const sleeve = sleeves.find((s) => s.id === scope);
+  const policy: Policy = sleeve?.policy ?? { risk, ...riskLimits[risk] };
+  const request = sleeve ? { sleeveId: sleeve.id } : { policy };
   const loadRuns = useCallback(async () => {
     const r = await fetch("/api/agents/runs", { cache: "no-store" });
     if (r.ok) setRuns((await r.json()).runs);
@@ -146,20 +152,20 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
   async function quote(kind: AgentKind) {
     setError(""); setBusy(kind);
     try {
-      const r = await post(`agents/${kind}/run`, { policy });
+      const r = await post(`agents/${kind}/run`, request);
       const header = r.headers.get(HEADER_REQUIRED);
       if (r.status !== 402 || !header) throw new Error((await r.json()).error ?? "The agent is not available.");
-      setPending({ kind, required: decodeHeader(header, paymentRequiredSchema) });
+      setPending({ kind, required: decodeHeader(header, paymentRequiredSchema), request, target: sleeve ? `${sleeve.name} v${sleeve.version}` : "your whole wallet" });
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   }
   async function pay() {
     if (!pending) return;
-    const { kind, required } = pending;
+    const { kind, required, request } = pending;
     setError(""); setBusy(kind);
     try {
       const signature = await signPayment(required);
       setPending(null);
-      const r = await post(`agents/${kind}/run`, { policy }, { [HEADER_SIGNATURE]: signature });
+      const r = await post(`agents/${kind}/run`, request, { [HEADER_SIGNATURE]: signature });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? "The agent run failed.");
       setRuns((x) => [body.run, ...x.filter((y) => y.id !== body.run.id)]);
@@ -187,13 +193,20 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         {!info.ready && <Alert><AlertTriangle /><AlertTitle>Agents are not available</AlertTitle><AlertDescription>{info.problem ?? "Agent payments are not set up on this server yet."}</AlertDescription></Alert>}
+        <Field className="max-w-md">
+          <FieldLabel htmlFor="agent-scope">What should the agents look at?</FieldLabel>
+          <NativeSelect id="agent-scope" value={sleeve?.id ?? ""} disabled={!!pending || !!busy} onChange={(e) => onScope(e.target.value)}>
+            {sleeves.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.name} v{s.version} (linked part of my wallet)</NativeSelectOption>)}
+            <NativeSelectOption value="">My whole wallet</NativeSelectOption>
+          </NativeSelect>
+        </Field>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">Your limits</span>
-          <ToggleGroup type="single" value={risk} onValueChange={(v) => v && setRisk(v as Risk)} spacing={2} aria-label="Risk profile for the agents">
+          <span className="text-sm text-muted-foreground">{sleeve ? `${sleeve.policy.risk} limits, set when you linked it` : "Your limits"}</span>
+          {!sleeve && <ToggleGroup type="single" value={risk} onValueChange={(v) => v && setRisk(v as Risk)} spacing={2} aria-label="Risk profile for the agents">
             <ToggleGroupItem value="Conservative">Low Risk</ToggleGroupItem>
             <ToggleGroupItem value="Balanced">Balanced</ToggleGroupItem>
             <ToggleGroupItem value="Growth">Growth</ToggleGroupItem>
-          </ToggleGroup>
+          </ToggleGroup>}
           <span className="text-xs text-muted-foreground">min {pct(policy.minUsdc)} USDC · max {pct(policy.maxAsset)} per stock</span>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
@@ -222,7 +235,7 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
         {pending && req && (
           <Alert className="fade-in">
             <Bot />
-            <AlertTitle>Pay {usdc(req.amount)} USDC for the {AGENT_INFO[pending.kind].name.toLowerCase()}?</AlertTitle>
+            <AlertTitle>Pay {usdc(req.amount)} USDC for the {AGENT_INFO[pending.kind].name.toLowerCase()} on {pending.target}?</AlertTitle>
             <AlertDescription>
               <div className="flex flex-col gap-3">
                 <p>Your wallet will ask you to sign a USDC transfer authorization: {usdc(req.amount)} USDC to {short(req.payTo)} on Base mainnet, valid for {Math.round(req.maxTimeoutSeconds / 60)} minutes. No gas is needed. It is settled only after the report is ready; the payment cannot be reversed after that.</p>
@@ -239,7 +252,7 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
           <>
             <Separator />
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>{AGENT_INFO[shown.agent].name} · {new Date(shown.createdAt).toLocaleString()}</span>
+              <span>{AGENT_INFO[shown.agent].name} · {shown.report.scope ? `${shown.report.scope.name} v${shown.report.scope.version}` : "Whole wallet"} · {new Date(shown.createdAt).toLocaleString()}</span>
               {shown.tx && <a className="inline-flex items-center gap-1 underline-offset-4 hover:underline" href={`https://basescan.org/tx/${shown.tx}`} target="_blank" rel="noreferrer">Paid {usdc(shown.amount)} USDC <ExternalLink className="size-3" aria-hidden="true" /></a>}
             </div>
             <ReportView key={shown.id} run={shown} day={day} onApply={(p, sg) => apply(shown.id, p, sg)} />
@@ -252,7 +265,7 @@ export function AgentsPanel({ info, day, signPayment, onPortfolioChanged }: {
           <div className="flex flex-wrap gap-2">
             {runs.map((r) => (
               <Button key={r.id} size="sm" variant={r.id === active ? "secondary" : "outline"} disabled={!r.report} onClick={() => setActive(r.id)} title={r.failure}>
-                {r.agent === "risk" ? "Risk" : "Strategy"} · {new Date(r.createdAt).toLocaleDateString()} {r.status === "failed" && "· failed"}
+                {r.agent === "risk" ? "Risk" : "Strategy"} · {r.report?.scope ? `${r.report.scope.name} · ` : ""}{new Date(r.createdAt).toLocaleDateString()} {r.status === "failed" && "· failed"}
               </Button>
             ))}
           </div>

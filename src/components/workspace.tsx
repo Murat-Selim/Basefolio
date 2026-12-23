@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   useAccount,
@@ -105,7 +106,8 @@ import { metadataHash, versionHash } from "@/lib/hash";
 import { dayDate, type Valuation } from "@/lib/paper";
 import { STOCKS, tokenName } from "@/lib/assets";
 import { cn } from "@/lib/utils";
-import { WalletHoldings, WalletPlan } from "@/components/wallet-holdings";
+import { WalletHoldings, useWallet, type LinkedSleeve } from "@/components/wallet-holdings";
+import { LinkToWallet, LinkedStrategies, amountText } from "@/components/sleeves";
 import { AnimatedNumber, Bar, stagger } from "@/components/motion";
 import { AgentsPanel } from "@/components/agents";
 import { authorizationFor, encodeHeader, typedData, type PaymentRequired } from "@/lib/x402";
@@ -830,6 +832,12 @@ export function Workspace({ page }: { page: string }) {
   const [editPrice, setEditPrice] = useState(""),
     [editRules, setEditRules] = useState(""),
     [purchaseHash, setPurchaseHash] = useState("");
+  // Real holdings need a wallet session; demo logins have none.
+  const walletAddress = data?.user && !data.user.startsWith("demo:") ? data.user : null,
+    wallet = useWallet(page === "portfolio" ? walletAddress : null),
+    router = useRouter();
+  const [agentScope, setAgentScope] = useState<string | null>(null),
+    [linkAmount, setLinkAmount] = useState<string | undefined>();
   const account = useAccount(),
     connect = useConnect(),
     disconnect = useDisconnect(),
@@ -958,6 +966,7 @@ export function Workspace({ page }: { page: string }) {
     setPurchaseHash(
       localStorage.getItem(`bf-purchase:${data?.user}:${item.id}:${n}`) ?? "",
     );
+    setLinkAmount(undefined);
     setSelected(item);
     setVersion(n);
     setDetail(null);
@@ -977,6 +986,14 @@ export function Workspace({ page }: { page: string }) {
         setDetail(r.version);
         setEditRules(r.version.rules);
       });
+  }
+  // Opens the strategy with the amount and limits of its current link, ready to match again.
+  function openLinked(s: LinkedSleeve, n: number) {
+    const item = strategies.find((x) => x.id === s.strategyId);
+    if (!item) return;
+    void openStrategy(item, n);
+    setPolicy(s.policy);
+    setLinkAmount(amountText(s.value));
   }
   async function purchase() {
     if (!requireLogin() || !selected) return;
@@ -1123,6 +1140,14 @@ export function Workspace({ page }: { page: string }) {
   const own = strategies.filter((s) => s.creator === user),
     ownPurchases = data?.purchases ?? [],
     portfolios = data?.portfolios ?? [];
+  // Copied strategies without a link yet: the newest purchased version of each.
+  const linkedIds = new Set(wallet.data?.sleeves.map((s) => s.strategyId)),
+    unlinked = strategies
+      .filter((s) => !linkedIds.has(s.id))
+      .flatMap((s) => {
+        const versions = ownPurchases.filter((p) => p.strategyId === s.id).map((p) => p.version);
+        return versions.length ? [{ strategyId: s.id, version: Math.max(...versions), name: s.name }] : [];
+      });
   const title =
     page === "build"
       ? "Your next strategy starts here."
@@ -1766,9 +1791,30 @@ export function Workspace({ page }: { page: string }) {
             )}
           </>
         )}
-        {page === "portfolio" && user && !user.startsWith("demo:") && <WalletHoldings />}
-        {page === "portfolio" && user && !user.startsWith("demo:") && data && (
+        {page === "portfolio" && walletAddress && <WalletHoldings {...wallet} />}
+        {page === "portfolio" && wallet.data && (
+          <LinkedStrategies
+            wallet={wallet.data}
+            unlinked={unlinked}
+            owned={(id, n) => ownPurchases.some((p) => p.strategyId === id && p.version === n)}
+            onOpen={openLinked}
+            onLink={(id, n) => {
+              const item = strategies.find((s) => s.id === id);
+              if (item) void openStrategy(item, n);
+            }}
+            onAgent={(s) => {
+              setAgentScope(s.id);
+              document.getElementById("agents")?.scrollIntoView({ behavior: "smooth" });
+            }}
+            onChanged={wallet.load}
+          />
+        )}
+        {page === "portfolio" && walletAddress && data && (
+          <div id="agents" className="scroll-mt-6">
           <AgentsPanel
+            sleeves={wallet.data?.sleeves ?? []}
+            scope={agentScope ?? wallet.data?.sleeves[0]?.id ?? ""}
+            onScope={setAgentScope}
             info={data.agents}
             day={data.paper.day}
             signPayment={signAgentPayment}
@@ -1777,6 +1823,13 @@ export function Workspace({ page }: { page: string }) {
               setNotice(message);
             }}
           />
+          </div>
+        )}
+        {page === "portfolio" && walletAddress && data && (
+          <div className="mb-4">
+            <h2 className="text-lg font-semibold">Paper trials</h2>
+            <p className="text-sm text-muted-foreground">Try a strategy with simulated prices before linking it. These are not part of your wallet.</p>
+          </div>
         )}
         {page === "portfolio" && user && data && (
           <div className="rise mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/50 px-4 py-3 text-sm" style={stagger(1)}>
@@ -2068,6 +2121,26 @@ export function Workspace({ page }: { page: string }) {
                           setAdapted(null);
                         }}
                       />
+                      {walletAddress && (
+                        <>
+                          <LinkToWallet
+                            key={`${selected.id}:${version}:${linkAmount ?? ""}`}
+                            strategyId={selected.id}
+                            version={version}
+                            policy={policy}
+                            initialAmount={linkAmount}
+                            onLinked={async () => {
+                              setSelected(null);
+                              if (page !== "portfolio") router.push("/portfolio");
+                              else {
+                                await wallet.load();
+                                setNotice("The strategy is linked to your wallet. Nothing was traded.");
+                              }
+                            }}
+                          />
+                          <p className="text-sm font-medium">Or try it on paper first</p>
+                        </>
+                      )}
                       <Button
                         variant="outline"
                         disabled={busy}
@@ -2128,9 +2201,6 @@ export function Workspace({ page }: { page: string }) {
                             Approve allocation & create paper portfolio
                           </Button>
                         </>
-                      )}
-                      {user && !user.startsWith("demo:") && (
-                        <WalletPlan strategyId={selected.id} version={version} policy={policy} />
                       )}
                     </>
                   )}

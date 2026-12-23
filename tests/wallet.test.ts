@@ -99,7 +99,7 @@ test("wallet reader finds wallet, Aerodrome v2 + staked Slipstream, Morpho and A
   } finally { delete (globalThis as { basefolioMainnetReader?: MainnetReader }).basefolioMainnetReader; }
 });
 
-test("API: holdings and wallet plan need a wallet session and a purchased version", async () => {
+test("API: holdings need a wallet session", async () => {
   process.env.APP_MODE = "demo"; process.env.DATA_DIR = await mkdtemp(path.join(os.tmpdir(), "basefolio-wallet-"));
   delete process.env.TURSO_DATABASE_URL;
   const { GET, POST } = await import("../src/app/api/[...path]/route");
@@ -116,18 +116,6 @@ test("API: holdings and wallet plan need a wallet session and a purchased versio
     const holdings = await call("wallet/holdings", undefined, cookie);
     assert.equal(holdings.status, 200);
     assert.ok((await holdings.json()).positions.length >= 5);
-    const policy = { risk: "Balanced", minUsdc: 3000, maxAsset: 4000 };
-    assert.equal((await call("strategies/sample-1/wallet-plan", { version: 1, policy }, cookie)).status, 403, "the plan needs access to the version");
-    const boot = await (await call("bootstrap", undefined, cookie)).json();
-    const price = boot.strategies.find((x: { id: string }) => x.id === "sample-1").price;
-    assert.equal((await call("strategies/sample-1/purchase", { version: 1, expectedPrice: price }, cookie)).status, 200);
-    const r = await call("strategies/sample-1/wallet-plan", { version: 1, policy }, cookie);
-    assert.equal(r.status, 200);
-    const body = await r.json();
-    assert.equal(body.allocation.reduce((s: number, x: { bps: number }) => s + x.bps, 0), 10000);
-    assert.ok(body.allocation.find((x: { token: string }) => x.token === "USDC").bps >= 3000, "the target is the policy-validated allocation");
-    assert.ok(Array.isArray(body.plan.trades) && body.plan.rows.length > 0);
-    assert.equal((await call("strategies/sample-1/wallet-plan", { version: 1, policy: { ...policy, minUsdc: -1 } }, cookie)).status, 400);
   } finally { delete (globalThis as { basefolioMainnetReader?: MainnetReader }).basefolioMainnetReader; }
 });
 
