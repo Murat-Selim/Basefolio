@@ -3,6 +3,18 @@
 > **Create → Publish → Copy → Earn**  
 > Base üzerinde tokenized stock stratejileri oluşturma, kişiselleştirilmiş kopyalama ve USDC tabanlı creator ekonomisi.
 
+## 0. Kapsam kararı — 2026-12-26 (kullanıcı)
+
+**Bu bölüm aşağıdaki maddelerle çelişirse geçerlidir.** Aşağısı ilk MVP'nin kaydıdır.
+
+- Ürün artık Base'deki tokenized hisseler için cüzdan asistanıdır: **Bağlan → Gör → Hedef seç → Takip et**.
+- Kaldırıldı: strateji marketplace'i, ücretli kopya, Creator Dashboard, paper portföyler, dilimler (sleeve). Pro abonelik yapılmayacak.
+- Ekranlar: Discover, My wallet, My target. Kullanıcı başına tek hedef; paylaşım linkle ve ücretsizdir.
+- Gelir: yalnızca ajan raporu başına ücret (x402).
+- Değişmeyenler: AI yalnızca önerir, Policy Validator zorunludur, işlem yapılmaz, sahte getiri gösterilmez.
+
+---
+
 ## 1. Ürün Vizyonu
 
 Basefolio, kullanıcıların tokenized stock portföy stratejileri oluşturup paylaşabildiği; diğer kullanıcıların bu stratejileri creator tarafından belirlenen USDC ücreti karşılığında kopyalayabildiği bir AI destekli marketplace'tir.

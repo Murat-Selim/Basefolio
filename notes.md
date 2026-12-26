@@ -1,5 +1,9 @@
 # Proje notları
 
+## 2026-12-26 — Yön değişikliği
+- Kullanıcı kararı: marketplace, paper portföy ve Pro abonelik yok; Keşfet yeniden tasarlandı. Aşağıdaki arayüz notlarında marketplace'e ait olanlar (strateji kartı, Copy CTA, eski menü) geçersizdir; renkler, logo ve genel stil geçerlidir.
+- Açık soru: gelir yalnızca rapor başına 0,10 USDC; talep ölçülmedi.
+
 ## Güncel durum — 2026-10-31
 - Yerel uygulama build'i başladı: Next.js, shadcn/ui, API, validator ve kontrat kaynakları oluşturuldu.
 - Kullanıcı kararı: PostgreSQL gerekmiyor; SQLite kullanılacak. Foundry yerine Hardhat 3'e geçildi.

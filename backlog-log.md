@@ -183,3 +183,11 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Kod: `src/lib/sleeves.ts`, `State.sleeves`, API `POST sleeves/preview`, `POST sleeves` (açık onay; tekrar kaydetmek değiştirir), `POST sleeves/:id/unlink`; `GET wallet/holdings` artık dilimleri ve serbest bakiyeyi de döner. `agents/:kind/run` `sleeveId` kabul eder; boş dilimde ücret alınmaz; AI metni strateji hedefini değiştiremez. Arayüz: `src/components/sleeves.tsx`, strateji penceresinde "Link to my wallet", My Portfolio'da "Strategies in my wallet", ajan panelinde kapsam seçimi. Eski "Plan for my wallet" bunun yerine kaldırıldı.
 - Doğrulama: `tests/sleeves.test.ts` (5 test), tüm testler (36 uygulama + 1 kontrat), typecheck, `next build` (ilk deneme UPG-01 uyarısıyla durdu). Tarayıcı: demo mod, sahte zincir verisi, masaüstü ve 375 px; bağlama, yeniden eşleştirme, kaldırma. Gerçek cüzdanla ve canlı ajan ödemesiyle denenmedi.
 - Sınırlar: başka yerde yapılan işlem otomatik algılanmaz, "Match again" gerekir. Kâr/zarar gösterilmez.
+
+## 2026-12-26 — PIVOT-01 cüzdan asistanı
+- Kullanıcı kararı: marketplace, paper portföy ve Pro yok; Keşfet yenilensin; hepsi uygulansın.
+- Yeni: `alerts.ts`, `templates.ts`, `market.ts`, `server/market.ts`, `server/inspect.ts`; `discover.tsx`, `wallet-page.tsx`, `target-page.tsx`, `address-form.tsx`. API: `market`, `wallet/inspect`, `target`, `target/remove`, `target/apply`, `target/draft`, `purchases/:id/:version`.
+- Kaldırılan: `paper.ts`, `seed.ts`, `sleeves.ts`, `hash.ts`, `sleeves.tsx`, marketplace/creator/paper/sleeve API'leri ve testleri. Depodaki eski kayıtlar silinmedi.
+- Ajanlar: hedefe göre çalışır, Strategy ajanı işlem maliyetini de kontrol eder, öneri onayla hedef olur.
+- Düzeltme: `.claude/launch.json` QA ayarları `TURSO_DATABASE_URL`'i boşaltmaya çalışıyordu, `.env.local` geri dolduruyordu. İlk tarayıcı denemesinde gerçek Turso'nun `demo` satırı açıldı (yalnız bootstrap okuması; süresi geçmiş oturum temizliği). Ayarlar artık yerel dosya kullanır.
+- Doğrulama: `reports/2026-12-26-wallet-assistant.md`.

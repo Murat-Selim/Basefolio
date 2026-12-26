@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { NextRequest } from "next/server";
 import { remoteTransact, tursoProblem } from "../src/lib/server/store";
+import type { State } from "../src/lib/domain";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { GET } from "../src/app/api/[...path]/route";
@@ -18,13 +19,13 @@ test("remote store: concurrent instances never lose an update", async () => {
   const url = await fileUrl();
   // Two clients stand in for two serverless instances with no shared in-process queue.
   const a = Promise.resolve(createClient({ url })), b = Promise.resolve(createClient({ url }));
-  const bump = async (s: { paperOffsetDays?: number }) => { const v = s.paperOffsetDays ?? 0; await new Promise(r => setTimeout(r, 15)); s.paperOffsetDays = v + 1; return v; };
+  const bump = async (s: State) => { const v = s.sessions.length; await new Promise(r => setTimeout(r, 15)); s.sessions = [...s.sessions.slice(0, v), { token: String(v), user: "u", expires: 0 }]; return v; };
   await Promise.all(Array.from({ length: 6 }, (_, i) => remoteTransact(i % 2 ? a : b, "demo", bump)));
-  assert.equal(await remoteTransact(a, "demo", s => s.paperOffsetDays), 6);
+  assert.equal(await remoteTransact(a, "demo", s => s.sessions.length), 6);
   // Modes are separate rows; a failing action writes nothing.
-  assert.equal(await remoteTransact(a, "testnet", s => s.strategies.length), 0, "testnet starts without demo seed data");
-  await assert.rejects(remoteTransact(a, "demo", s => { s.paperOffsetDays = 999; throw new Error("rejected"); }));
-  assert.equal(await remoteTransact(b, "demo", s => s.paperOffsetDays), 6);
+  assert.equal(await remoteTransact(a, "testnet", s => s.sessions.length), 0, "testnet has its own row");
+  await assert.rejects(remoteTransact(a, "demo", s => { s.sessions = []; throw new Error("rejected"); }));
+  assert.equal(await remoteTransact(b, "demo", s => s.sessions.length), 6);
 });
 
 test("API uses TURSO_DATABASE_URL when set and reports an unreachable database clearly", async () => {

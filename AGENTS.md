@@ -8,7 +8,7 @@
 
 ## Uygulama ilkeleri
 - Backend SQLite kullanır; PostgreSQL ekleme. Kontrat araç zinciri Hardhat'tir; Foundry kullanma (kullanıcı kararı: 2026-10-31).
-- Önce paper stock portfolios ve Base testnet USDC settlement. Mainnet ve gerçek varlık işlemleri MVP başlangıç kapsamı değildir.
+- Güncel kapsam `basefolio_mvp_build_spec.md` bölüm 0'dadır (2026-12-26): cüzdan asistanı; marketplace ve paper portföy yok. Uygulama gerçek varlıklarla işlem yapmaz.
 - AI yalnızca öneri üretir. Deterministik Policy Validator ve kullanıcının açık işlem onayı zorunludur.
 - USDC değerlerini integer base units ile işle; finansal hesaplarda kayan nokta kullanma. %85/%10/%5 dağılımında toplam korunmalı ve yuvarlama politikası test edilmelidir.
 - Ödeme ve sürüme bağlı erişim atomic olmalı. Backend ücretli strateji ayrıntıları için erişimi doğrulamalıdır; frontend gizlemesi yeterli değildir.

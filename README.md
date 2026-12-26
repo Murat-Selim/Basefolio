@@ -1,6 +1,8 @@
 # Basefolio
 
-AI destekli strateji marketplace MVP'si. Next.js + shadcn/ui, SQLite, Hardhat 3, Solidity ve wagmi/viem. Hisseler paper varlıklardır; otomatik trade yapılmaz.
+Base'deki tokenized hisseler için cüzdan asistanı: hisseleri, havuzları ve borçları birlikte gösterir, hedef dağılımla karşılaştırır, riskleri öne çıkarır. Next.js + shadcn/ui, SQLite/Turso ve wagmi/viem. Uygulama işlem yapmaz.
+
+> 2026-12-26: Strateji marketplace'i, paper portföyler ve Creator Dashboard kaldırıldı. Kontratlar (`contracts/`, `deployments/`) ve deploy script'leri kayıt için repoda durur; uygulama yalnızca eski satın alımların erişimini okumak için kullanır.
 
 ## Yerel çalıştırma
 
@@ -23,19 +25,17 @@ npm start
 
 Reverse proxy arkasında `APP_ORIGIN` değerini ziyaretçinin gördüğü tam origin'e ayarla (ör. `https://app.example.com`). API, POST isteklerinde bu origin'i kontrol eder; HTTPS oturum cookie'si Secure olur.
 
-## Demo akışı
+## Ekranlar
 
-1. **Connect wallet → Demo Creator** ile gir.
-2. **Build & Publish** ekranında taslak üret veya ağırlıkları manuel düzenle. Risk kuralları toplamı ve limitleri doğrular.
-3. 0.50 USDC demo fiyatıyla v1 yayımla.
-4. Hesap menüsünden **Demo Copier** hesabına geç.
-5. Discover'da stratejiyi bul; ayrıntılarda **Demo copy** onayını ver. Gerçek ödeme yapılmaz.
-6. Risk profili ve limitlerini seç, **Riskime göre uyarla** ile dağılımı incele.
-7. Açık onay butonuyla paper portföy oluştur. **My Portfolio** ekranında simüle değer, getiri, max drawdown ve hedef/güncel ağırlıkları görüntüle.
-8. Demo modunda **Demo: 30 gün ilerlet** ile simülasyon saatini ileri al. Sapma 5 puanı geçince rebalance önerisini incele ve açık onayla uygula.
-8. Creator hesabına geç; dashboard'da 0.425 USDC demo creator gelirini gör. Kuralları değiştirerek yeni sürüm yayımla; önceki satın alma v1'e bağlı kalır.
+1. **Discover (`/`)**: adres yapıştırma kutusu, on hissenin NAV fiyatı ve $1.000'lık işlem maliyeti, hazır hedefler, havuz/borç protokolleri ve ana riskleri.
+2. **My wallet (`/wallet`)**: uyarılar, hedefe uyum, varlıklar ve ücretli ajanlar. Giriş yapmadan bir adrese bakmak için `/wallet#0x…` (adres sunucu loglarına düşmesin diye URL fragment'ında taşınır).
+3. **My target (`/target`)**: kullanıcı başına tek hedef; şablon, elle giriş, AI taslağı (yalnız `AI_ENDPOINT` varsa) veya paylaşım linki. Paylaşım linki yalnızca ağırlık ve risk düzeyi içerir.
 
-Altı seed stratejinin getirileri ve eğrileri **örnektir**. Bunlar doğrulanmış getiri veya reputation score olarak kullanılmaz. Gerçek kopyalama sayacı demo modunda yalnızca demo işlemlerini sayar. Risk-adjusted sıralama doğrulanmış geçmiş sağlanana kadar kapalıdır.
+Eski `/portfolio`, `/build` ve `/creator` adresleri yeni sayfalara yönlenir. Demo modunda cüzdansız denemek için **Continue as a demo guest** kullan.
+
+**Uyarılar** (`src/lib/alerts.ts`) sayfa açıldığında hesaplanır, arka planda izleme yoktur: sağlık oranı 1,50 altı, hisse başına limitin aşılması, hedeften en az 5 puan sapma.
+
+**İşlem maliyeti** (`src/lib/server/market.ts`): Aerodrome quoter'larından $1.000 alım ve satım teklifi, NAV'a göre kayıp. Kötü yöne göre etiketlenir: %2'ye kadar kolay, %10'a kadar sınırlı, üstü pahalı. Sonuç 5 dakika önbellekte tutulur.
 
 ## Kontroller
 
@@ -49,7 +49,7 @@ npm run build
 
 `npm test` uygulama testlerini ve Hardhat kontrat testlerini sırayla çalıştırır. `npm run contracts:node` yerel Hardhat RPC açar. Kontrat testleri test-only MockUSDC kullanır; Hardhat compiler'ı ilk çalışmada indirebilir. Node 24'ün bazı sürümleri SQLite için experimental uyarısı gösterebilir.
 
-Kontrat testleri atomic transfer/erişim, %85/%10/%5 split, yuvarlama, ikinci ödeme, yanlış sürüm, fiyat değişimi, yetki, pause, decimals ve reentrancy davranışını kontrol eder. API testleri public/paid alan ayrımını, hesap izolasyonunu ve açık kullanıcı onayını doğrular.
+Kontrat testleri atomic transfer/erişim, %85/%10/%5 split, yuvarlama, ikinci ödeme, yanlış sürüm, fiyat değişimi, yetki, pause, decimals ve reentrancy davranışını kontrol eder. API testleri hedef doğrulamasını, hesap izolasyonunu, eski satın alma erişimini ve açık kullanıcı onayını doğrular.
 
 ## Base Sepolia yapılandırması
 
@@ -84,10 +84,6 @@ npm run contracts:check
 
 **Yerel prova:** `npm run contracts:node` açıkken `DEPLOY_NETWORK=local` ile aynı üç komut Hardhat düğümünde çalışır. Yerelde test amaçlı bir MockUSDC deploy edilir ve kayıt `deployments/local.json` dosyasına yazılır (git dışında). `contracts:check` için yerelde `CHECK_USDC_ADDRESS` ile MockUSDC adresini ver.
 
-Creator EOA cüzdanıyla giriş yapıp registry/sürüm işlemlerini onaylar. Copier ayrı EOA ile USDC allowance ve purchase işlemini onaylar. Ödeme sırasında beklenen fiyat korunur. Backend, marketplace adresinden gelen başarılı `CopyPurchased` event'ini, cüzdan/strateji/sürüm eşleşmesini ve iki blok onayını doğrular. Ücretli ayrıntı erişiminde `hasAccess` yeniden okunur.
-
-Ödeme zincirde tamamlanıp API isteği başarısız olursa işlem hash'i tarayıcıda korunur. Ayrıntı penceresindeki hash alanıyla yeniden ödeme yapmadan erişimi senkronize edebilirsin. Creator yayını birden fazla zincir işlemi içerir; yarıda kalan yayınlar Creator Dashboard'daki kurtarma panelinden tamamlanır.
-
 ## Base mainnet hazırlığı
 
 Kontratlar 2026-12-12'de Base mainnet'e deploy edildi (`deployments/base-mainnet.json`, adresler `const.md`); **uygulama henüz mainnet adresleriyle yayına alınmadı ve gerçek parayla hiçbir akış denenmedi.** Mainnet yalnızca `APP_MODE=mainnet` ile açılır; production varsayılanı `testnet` kalır.
@@ -108,9 +104,9 @@ Mainnet deploy'u öncesi: testnet E2E-01 kabulü, yeni (testnet'te kullanılmam�
 
 ## Cüzdan görünümü ve dengeleme planı (Base mainnet)
 
-My Portfolio, cüzdanla giriş yapmış kullanıcı için Base mainnet'teki hisse token'larını ve USDC'yi salt-okur gösterir: cüzdan bakiyeleri, Aerodrome havuzları (v2 LP token'ları, Slipstream pozisyon NFT'leri, gauge'da stake edilenler), Morpho Blue (teminat, USDC borç, USDC arz) ve Aave V4 Equities hub (teminat, borç, USDC kasası). Değerler Chainlink NAV fiyatıyla hesaplanır; havuz ve DEX fiyatları farklı olabilir.
+My wallet, giriş yapan kullanıcının cüzdanı veya yapıştırılan bir adres için Base mainnet'teki hisse token'larını ve USDC'yi salt-okur gösterir: cüzdan bakiyeleri, Aerodrome havuzları (v2 LP token'ları, Slipstream pozisyon NFT'leri, gauge'da stake edilenler), Morpho Blue (teminat, USDC borç, USDC arz) ve Aave V4 Equities hub (teminat, borç, USDC kasası). Değerler Chainlink NAV fiyatıyla hesaplanır; havuz ve DEX fiyatları farklı olabilir.
 
-Satın alınan bir sürümün ayrıntı penceresinde **Plan for my wallet**, sürümü risk ayarlarına göre uyarlar (validator'dan geçer) ve hedefe ulaşmak için gereken al/sat listesini çıkarır. Yalnızca cüzdandaki serbest bakiye alınıp satılır; havuz ve lending pozisyonları hesaba katılır ama taşınmaz. Basefolio işlem yapmaz.
+My target, kayıtlı hedefe ulaşmak için gereken al/sat listesini çıkarır. Yalnızca cüzdandaki serbest bakiye alınıp satılır; havuz ve lending pozisyonları hesaba katılır ama taşınmaz. Basefolio işlem yapmaz.
 
 ```powershell
 $env:WALLET="0x..."; npm run wallet:snapshot
@@ -124,12 +120,12 @@ npm run defi:registry
 
 ## Portföy ajanları (x402 ile ücretli)
 
-My Portfolio'da cüzdanla giriş yapan kullanıcı için iki ajan vardır:
+My wallet'ta cüzdanla giriş yapan kullanıcı için iki ajan vardır:
 
-- **Strategy agent:** takip edilen stratejilerden (paper değerine göre ağırlıklı), yoksa cüzdandaki hisselerden, o da yoksa geniş bir çekirdek sepetten hedef ağırlık çıkarır; risk profiline göre uyarlar, validator'dan geçirir ve cüzdan için al/sat planı çıkarır. Sapmış paper portföylere yeniden dengeleme önerir.
-- **Risk agent:** sağlık oranı ve tasfiyeye kalan fiyat düşüşü, kaldıraç, yoğunlaşma, nakit tabanı, aralık dışı havuz pozisyonları, eski fiyatlar ve paper düşüşlerini puanlar (100 en güvenli); daha düşük riskli bir ağırlık ve paper portföyler için risk azaltma önerisi verir.
+- **Strategy agent:** kayıtlı hedefe göre al/sat planı çıkarır ve her işlemin bugünkü havuz maliyetini kontrol eder. Hedef yoksa cüzdandaki hisselerden veya çekirdek sepetten bir hedef önerir.
+- **Risk agent:** sağlık oranı, tasfiyeye kalan fiyat düşüşü, kaldıraç, yoğunlaşma, nakit tabanı, aralık dışı havuzlar ve eski fiyatları puanlar (100 en güvenli); daha düşük riskli bir hedef önerir.
 
-Ajanlar yalnızca önerir. Cüzdanda işlem yapılmaz; paper portföy yalnızca kullanıcı "I approve, apply" ile bir öneriyi onaylarsa değişir. LLM (`AI_ENDPOINT`) yalnızca anlatımı yazar; önerdiği ağırlık validator'dan geçmezse kural tabanlı ağırlık kalır.
+Ajanlar yalnızca önerir. Cüzdanda işlem yapılmaz; hedef yalnızca kullanıcı öneriyi onaylarsa değişir. LLM (`AI_ENDPOINT`) yalnızca anlatımı yazar; önerdiği ağırlık validator'dan geçmezse kural tabanlı ağırlık kalır.
 
 **Ödeme (x402 v2, yalnız `APP_MODE=mainnet`):** `POST /api/agents/{strategy|risk}/run` ödemesiz çağrıya `402` ve `PAYMENT-REQUIRED` header'ı döner (exact şeması, Base mainnet `eip155:8453`, USDC, EIP-3009). Tarayıcı cüzdanda bir USDC transfer yetkisi imzalar (gas gerekmez) ve isteği `PAYMENT-SIGNATURE` ile tekrarlar. Sunucu: tutar/alıcı/ödeyen kontrolü → CDP facilitator `verify` → nonce'u ayırır → ajanı çalıştırır → `settle` → raporu `PAYMENT-RESPONSE` ile döner. Ajan hata verirse settle yapılmaz; aynı yetki ikinci kez kullanılamaz.
 
@@ -142,11 +138,11 @@ CDP_API_KEY_SECRET=...
 
 Ücret `AGENT_PRICE_USDC` (varsayılan 0.10), alıcı `AGENT_PAY_TO` (yoksa `PLATFORM_ADDRESS`, o da yoksa deploy edilen platform adresi). CDP facilitator ayda ilk 1.000 settlement'ı ücretsiz yapar, sonrası işlem başı $0.001 (2026-12 itibarıyla CDP belgeleri). Anahtar yoksa panel "not available" gösterir ve ödeme istenmez.
 
-AI adapter'ı ajanlar için `task: "strategy-agent" | "risk-agent"` ve `context` (ağırlıklar, pozisyonlar, paper portföyler, kural tabanlı bulgular) alır; beklenen yanıt `{"explanation": "...", "summary": "...", "allocation": [...]}` (summary ve allocation isteğe bağlı).
+AI adapter'ı ajanlar için `task: "strategy-agent" | "risk-agent"` ve `context` (ağırlıklar, pozisyonlar, hedef, likidite, kural tabanlı bulgular) alır; beklenen yanıt `{"explanation": "...", "summary": "...", "allocation": [...]}` (summary ve allocation isteğe bağlı).
 
 ## AI adapter
 
-`AI_ENDPOINT` boşsa arayüz açıkça demo taslak üreticisini gösterir. Demo üreticisi risk/limit alanlarını kullanır; doğal dildeki tüm kısıtları anladığı iddia edilmez. Satın alma sonrası kişiselleştirme deterministik policy kurallarıyla yapılır.
+`AI_ENDPOINT` boşsa hedef sayfasında AI taslağı gösterilmez ve API `503` döner; sahte taslak üretilmez.
 
 Gerçek sağlayıcı bağlamak için sunucunda aşağıdaki HTTP sözleşmesini uygulayan bir LLM adapter'ı kullan. `AI_API_KEY` varsa Bearer header ile gönderilir. Sağlayıcı anahtarı tarayıcıya iletilmez; hiçbir harici AI çağrısı bu geliştirme sırasında yapılmadı.
 
@@ -157,7 +153,7 @@ Gerçek sağlayıcı bağlamak için sunucunda aşağıdaki HTTP sözleşmesini 
 {"allocation":[{"token":"USDC","bps":5500},{"token":"NVDAc","bps":2500},{"token":"MSFTc","bps":2000}],"explanation":"..."}
 ```
 
-Yanıt Zod ve deterministik validator ile doğrulanır; hatalı öneri yayımlanamaz. Adapter timeout'u 20 saniyedir. Prompt/strateji verilerinin hangi sağlayıcıya gittiğini kullanım öncesi değerlendir.
+Yanıt Zod ve deterministik validator ile doğrulanır; hatalı öneri kullanılmaz. Adapter timeout'u 20 saniyedir. Prompt/strateji verilerinin hangi sağlayıcıya gittiğini kullanım öncesi değerlendir.
 
 ## Barındırma (hosting)
 
@@ -184,14 +180,12 @@ Turso tarafında tablo ilk istekte otomatik oluşur (mod başına bir satır). A
 
 ## Varlık listesi
 
-Stratejiler USDC ile Coinbase'in Base üzerinde ihraç ettiği 10 tokenized stock arasından seçilir: NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Liste [base.org/stocks](https://www.base.org/stocks) sayfasından alındı ve Base mainnet'te sembol/isim/decimals okunarak doğrulandı (`src/lib/assets.ts`). Bu tokenların Base Sepolia sürümü yoktur; Basefolio onlarla işlem yapmaz ve paper portföyler simüle fiyat kullanır. Coinbase bu tokenları yalnızca uygun ABD dışı ülkelerde sunar.
+Hedefler USDC ile Coinbase'in Base üzerinde ihraç ettiği 10 tokenized stock arasından seçilir: NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Liste [base.org/stocks](https://www.base.org/stocks) sayfasından alındı ve Base mainnet'te sembol/isim/decimals okunarak doğrulandı (`src/lib/assets.ts`). Bu tokenların Base Sepolia sürümü yoktur; Basefolio onlarla işlem yapmaz. Coinbase bu tokenları yalnızca uygun ABD dışı ülkelerde sunar.
 
 ## Bilinen sınırlar
 
-- Kontratlar Base Sepolia'ya deploy edildi (`deployments/base-sepolia.json`); cüzdan eklentisiyle imza ve iki cüzdanlı USDC E2E henüz yapılmadı.
-- Canlı LLM sağlayıcısı bağlı değil; adapter sözleşmesi hazır.
-- Yarım kalan yayınlar Creator Dashboard'daki **Yarım kalan yayınlar** panelinden tamamlanır. Zincirde yalnızca hash olduğu için içerik, tarayıcıda saklanan taslaktan veya aynı doldurulmuş Build formundan gelir. İçeriği kaybolan zincir sürümleri Basefolio'da listelenmez; creator bunları panelden `retireVersion` ile kalıcı olarak satıştan kaldırabilir. Kaldırılmadıkça kontrattan doğrudan satın alınabilirler.
-- Paper değerleme deterministik **simüle fiyat beslemesi** kullanır (`src/lib/paper.ts`); gerçek piyasa fiyatı, canlı getiri veya likidite değildir. Rebalance paper işlemidir; gas/DEX ücreti modellenmez. Demo simülasyon saati demo veritabanında ortaktır.
-- Strategy Detail şu an Discover içindeki erişilebilir dialog'dur; bağımsız paylaşılabilir ayrıntı rotası yoktur.
-- SQLite snapshot repository MVP içindir; tablo bazlı sorgular ve çok instance ölçekleme henüz yoktur.
-- Kontratlar Base mainnet'te; uygulama mainnet yapılandırmasıyla yayına alınmadı ve gerçek USDC akışı denenmedi. Admin rolü şu an tek bir EOA'da. Gerçek tokenized stock entegrasyonu, doğrulanmış performans ve uyum incelemesi ayrı kapsamdır.
+- Uyarılar yalnızca sayfa açıkken hesaplanır; bildirim gönderilmez. Morpho sağlık oranı NAV ile tahmindir.
+- Canlı LLM sağlayıcısı bağlı değil; adapter sözleşmesi hazır. Gerçek x402 ödemesi ve tarayıcı cüzdanıyla imza denenmedi.
+- `StrategyMarketplace` kontratı zincirde açık kalır: uygulamada satın alma yoktur ama kontrat doğrudan çağrılabilir. Kapatmak için sürüm `retireVersion` ile emekliye ayrılmalı veya kontrat `pause` edilmelidir (cüzdan işlemi).
+- Adres bakma sınırı (istemci başına dakikada 10) tek sunucu sürecinde tutulur; serverless'ta kesin kota değildir.
+- SQLite snapshot deposu tek JSON'dur; tablo bazlı sorgu yoktur.

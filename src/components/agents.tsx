@@ -6,19 +6,18 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AnimatedNumber, Bar, stagger, tokenClass } from "@/components/motion";
 import { AGENT_INFO, type AgentKind, type AgentReport, type Finding } from "@/lib/agents";
-import { riskLimits, type Policy, type Risk } from "@/lib/domain";
+import { limitsOf, type Policy, type Risk, type Target } from "@/lib/domain";
+import { policyFor } from "@/lib/templates";
 import { DECIMALS } from "@/lib/holdings";
 import { HEADER_REQUIRED, HEADER_SIGNATURE, decodeHeader, paymentRequiredSchema, type PaymentRequired } from "@/lib/x402";
 import { cn } from "@/lib/utils";
 
 // Strategy and risk agents, paid per run with x402 (USDC on Base mainnet). They only suggest:
-// a paper portfolio changes only after the user approves one suggestion; wallets are never traded.
+// the user's target changes only after they approve a suggestion; wallets are never traded.
 export interface AgentRunView {
   id: string; agent: AgentKind; amount: string; payTo: string; status: "paid" | "failed";
   failure?: string; tx?: string; report?: AgentReport; applied: string[]; createdAt: string;
@@ -36,9 +35,11 @@ async function post(path: string, body: unknown, headers: Record<string, string>
   return fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 }
 
-function ReportView({ run, day, onApply }: { run: AgentRunView; day: number; onApply: (portfolioId: string, suggestionId: string) => Promise<void> }) {
+function ReportView({ run, target, onApply }: { run: AgentRunView; target: PublicTarget | null; onApply: () => Promise<void> }) {
   const r = run.report!;
-  const [confirm, setConfirm] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false);
+  const weights = (a: { token: string; bps: number }[]) => a.filter((x) => x.bps > 0).map((x) => `${x.token}:${x.bps}`).sort().join();
+  const applied = run.applied.includes("target"), same = !!target && weights(target.allocation) === weights(r.allocation);
   return (
     <div className="fade-in flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -95,32 +96,19 @@ function ReportView({ run, day, onApply }: { run: AgentRunView; day: number; onA
           <p className="text-[11px] text-muted-foreground">NAV prices; swap prices, slippage and gas will differ. Basefolio places no trades.</p>
         </section>
       </div>
-      {r.suggestions.length > 0 && (
-        <section className="flex flex-col gap-2" aria-label="Portfolio suggestions">
-          <h4 className="eyebrow">Portfolio suggestions</h4>
-          {r.suggestions.map((sg) => {
-            const done = run.applied.includes(sg.id);
-            return (
-              <div key={sg.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{sg.name} <Badge variant="outline">{sg.kind === "derisk" ? "Lower risk" : "Rebalance"}</Badge></span>
-                  {done ? <Badge variant="conservative"><Check data-icon="inline-start" />Applied</Badge> : confirm === sg.id ? (
-                    <span className="flex gap-2">
-                      <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await onApply(sg.portfolioId, sg.id); setConfirm(null); } finally { setBusy(false); } }}>
-                        {busy ? <LoaderCircle className="animate-spin" data-icon="inline-start" /> : <Check data-icon="inline-start" />}I approve, apply
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
-                    </span>
-                  ) : <Button size="sm" variant="outline" onClick={() => setConfirm(sg.id)}>Apply to portfolio</Button>}
-                </div>
-                <p className="text-xs text-muted-foreground">{sg.reason}</p>
-                <p className="font-mono text-xs">{sg.allocation.map((a) => `${a.token} ${pct(a.bps)}`).join(" · ")}</p>
-                {confirm === sg.id && <p className="text-xs text-muted-foreground">The new target is bought at today&apos;s simulated prices. No real trade or payment.</p>}
-              </div>
-            );
-          })}
+      {r.policy && !same && (applied ? <Badge variant="conservative"><Check data-icon="inline-start" />Used as your target</Badge> : (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3" aria-label="Use this suggestion">
+          <p className="text-sm">{confirm ? (target ? `This replaces your target "${target.name}". Nothing is traded.` : "This becomes your target. Nothing is traded.") : "Do you want to follow this suggestion?"}</p>
+          {confirm ? (
+            <span className="flex gap-2">
+              <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await onApply(); setConfirm(false); } finally { setBusy(false); } }}>
+                {busy ? <LoaderCircle className="animate-spin" data-icon="inline-start" /> : <Check data-icon="inline-start" />}{target ? "Replace my target" : "Set as my target"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
+            </span>
+          ) : <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>Use as my target</Button>}
         </section>
-      )}
+      ))}
       {r.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
       <p className="text-[11px] text-muted-foreground">
         {r.source === "provider" ? "Explanation written by the AI provider; numbers and limits checked by rules." : "Rules-based report."} Not investment advice.
@@ -129,20 +117,18 @@ function ReportView({ run, day, onApply }: { run: AgentRunView; day: number; onA
   );
 }
 
-export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, onPortfolioChanged }: {
-  info: AgentsInfo; day: number;
-  sleeves: { id: string; name: string; version: number; policy: Policy }[]; scope: string; onScope: (sleeveId: string) => void;
+export type PublicTarget = Omit<Target, "user">;
+export function AgentsPanel({ info, target, signPayment, onTargetChanged }: {
+  info: AgentsInfo; target: PublicTarget | null;
   signPayment: (required: PaymentRequired) => Promise<string>;
-  onPortfolioChanged: (message: string) => Promise<void>;
+  onTargetChanged: (message: string) => Promise<void>;
 }) {
   const [risk, setRisk] = useState<Risk>("Balanced");
   const [runs, setRuns] = useState<AgentRunView[]>([]), [active, setActive] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ kind: AgentKind; required: PaymentRequired; request: unknown; target: string } | null>(null);
+  const [pending, setPending] = useState<{ kind: AgentKind; required: PaymentRequired; request: unknown } | null>(null);
   const [busy, setBusy] = useState<AgentKind | null>(null), [error, setError] = useState("");
-  // A linked strategy brings its own limits; the whole wallet uses the ones chosen here.
-  const sleeve = sleeves.find((s) => s.id === scope);
-  const policy: Policy = sleeve?.policy ?? { risk, ...riskLimits[risk] };
-  const request = sleeve ? { sleeveId: sleeve.id } : { policy };
+  // The saved target brings its own limits; without one the user picks a risk level here.
+  const policy: Policy = target?.policy ?? policyFor(risk), limits = limitsOf(policy), request = { policy };
   const loadRuns = useCallback(async () => {
     const r = await fetch("/api/agents/runs", { cache: "no-store" });
     if (r.ok) setRuns((await r.json()).runs);
@@ -155,7 +141,7 @@ export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, o
       const r = await post(`agents/${kind}/run`, request);
       const header = r.headers.get(HEADER_REQUIRED);
       if (r.status !== 402 || !header) throw new Error((await r.json()).error ?? "The agent is not available.");
-      setPending({ kind, required: decodeHeader(header, paymentRequiredSchema), request, target: sleeve ? `${sleeve.name} v${sleeve.version}` : "your whole wallet" });
+      setPending({ kind, required: decodeHeader(header, paymentRequiredSchema), request });
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   }
   async function pay() {
@@ -172,12 +158,12 @@ export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, o
       setActive(body.run.id);
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   }
-  async function apply(runId: string, portfolioId: string, suggestionId: string) {
-    const r = await post(`portfolios/${portfolioId}/apply-suggestion`, { runId, suggestionId, approved: true, expectedDay: day });
-    const body = await r.json();
+  async function apply(runId: string) {
+    setError("");
+    const r = await post("target/apply", { runId, approved: true }), body = await r.json();
     if (!r.ok) { setError(body.error ?? "The suggestion could not be applied."); return; }
-    setRuns((x) => x.map((y) => (y.id === runId ? { ...y, applied: [...y.applied, suggestionId] } : y)));
-    await onPortfolioChanged("Agent suggestion applied to your portfolio with your approval.");
+    setRuns((x) => x.map((y) => (y.id === runId ? { ...y, applied: [...y.applied, "target"] } : y)));
+    await onTargetChanged("The suggestion is now your target. Nothing was traded.");
   }
 
   const shown = runs.find((r) => r.id === active) ?? null;
@@ -186,28 +172,21 @@ export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, o
   return (
     <Card className="rise mb-6 overflow-hidden" style={stagger(1)}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Bot className="size-5 text-primary" aria-hidden="true" />Portfolio agents</CardTitle>
+        <CardTitle className="flex items-center gap-2"><Bot className="size-5 text-primary" aria-hidden="true" />Ask for a deeper check</CardTitle>
         <CardDescription>
-          Two agents read your Base mainnet wallet and portfolios and suggest changes. Each run is paid with x402: you sign a USDC transfer in your wallet; it is settled only if the report is produced.
+          Two agents read your wallet on Base and write a report. You pay per report and only if it is produced; there is no subscription.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         {!info.ready && <Alert><AlertTriangle /><AlertTitle>Agents are not available</AlertTitle><AlertDescription>{info.problem ?? "Agent payments are not set up on this server yet."}</AlertDescription></Alert>}
-        <Field className="max-w-md">
-          <FieldLabel htmlFor="agent-scope">What should the agents look at?</FieldLabel>
-          <NativeSelect id="agent-scope" value={sleeve?.id ?? ""} disabled={!!pending || !!busy} onChange={(e) => onScope(e.target.value)}>
-            {sleeves.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.name} v{s.version} (linked part of my wallet)</NativeSelectOption>)}
-            <NativeSelectOption value="">My whole wallet</NativeSelectOption>
-          </NativeSelect>
-        </Field>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">{sleeve ? `${sleeve.policy.risk} limits, set when you linked it` : "Your limits"}</span>
-          {!sleeve && <ToggleGroup type="single" value={risk} onValueChange={(v) => v && setRisk(v as Risk)} spacing={2} aria-label="Risk profile for the agents">
-            <ToggleGroupItem value="Conservative">Low Risk</ToggleGroupItem>
+          <span className="text-sm text-muted-foreground">{target ? `Uses the limits of your target "${target.name}"` : "Your limits"}</span>
+          {!target && <ToggleGroup type="single" value={risk} onValueChange={(v) => v && setRisk(v as Risk)} spacing={2} aria-label="Risk level for the agents">
+            <ToggleGroupItem value="Conservative">Cautious</ToggleGroupItem>
             <ToggleGroupItem value="Balanced">Balanced</ToggleGroupItem>
             <ToggleGroupItem value="Growth">Growth</ToggleGroupItem>
           </ToggleGroup>}
-          <span className="text-xs text-muted-foreground">min {pct(policy.minUsdc)} USDC · max {pct(policy.maxAsset)} per stock</span>
+          <span className="text-xs text-muted-foreground">min {pct(limits.floor)} USDC · max {pct(limits.cap)} per stock</span>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           {(["strategy", "risk"] as const).map((kind, i) => {
@@ -235,7 +214,7 @@ export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, o
         {pending && req && (
           <Alert className="fade-in">
             <Bot />
-            <AlertTitle>Pay {usdc(req.amount)} USDC for the {AGENT_INFO[pending.kind].name.toLowerCase()} on {pending.target}?</AlertTitle>
+            <AlertTitle>Pay {usdc(req.amount)} USDC for the {AGENT_INFO[pending.kind].name.toLowerCase()}?</AlertTitle>
             <AlertDescription>
               <div className="flex flex-col gap-3">
                 <p>Your wallet will ask you to sign a USDC transfer authorization: {usdc(req.amount)} USDC to {short(req.payTo)} on Base mainnet, valid for {Math.round(req.maxTimeoutSeconds / 60)} minutes. No gas is needed. It is settled only after the report is ready; the payment cannot be reversed after that.</p>
@@ -252,10 +231,10 @@ export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, o
           <>
             <Separator />
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>{AGENT_INFO[shown.agent].name} · {shown.report.scope ? `${shown.report.scope.name} v${shown.report.scope.version}` : "Whole wallet"} · {new Date(shown.createdAt).toLocaleString()}</span>
+              <span>{AGENT_INFO[shown.agent].name} · {shown.report.targetName ? `${shown.report.targetName} · ` : ""}{new Date(shown.createdAt).toLocaleString()}</span>
               {shown.tx && <a className="inline-flex items-center gap-1 underline-offset-4 hover:underline" href={`https://basescan.org/tx/${shown.tx}`} target="_blank" rel="noreferrer">Paid {usdc(shown.amount)} USDC <ExternalLink className="size-3" aria-hidden="true" /></a>}
             </div>
-            <ReportView key={shown.id} run={shown} day={day} onApply={(p, sg) => apply(shown.id, p, sg)} />
+            <ReportView key={shown.id} run={shown} target={target} onApply={() => apply(shown.id)} />
           </>
         )}
       </CardContent>
@@ -265,7 +244,7 @@ export function AgentsPanel({ info, day, sleeves, scope, onScope, signPayment, o
           <div className="flex flex-wrap gap-2">
             {runs.map((r) => (
               <Button key={r.id} size="sm" variant={r.id === active ? "secondary" : "outline"} disabled={!r.report} onClick={() => setActive(r.id)} title={r.failure}>
-                {r.agent === "risk" ? "Risk" : "Strategy"} · {r.report?.scope ? `${r.report.scope.name} · ` : ""}{new Date(r.createdAt).toLocaleDateString()} {r.status === "failed" && "· failed"}
+                {r.agent === "risk" ? "Risk" : "Strategy"} · {new Date(r.createdAt).toLocaleDateString()} {r.status === "failed" && "· failed"}
               </Button>
             ))}
           </div>

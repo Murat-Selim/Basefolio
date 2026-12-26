@@ -1,5 +1,4 @@
-import { TOKENS, type Allocation } from "./domain";
-import type { Token } from "./paper";
+import { TOKENS, type Allocation, type Token } from "./domain";
 
 // Real wallet holdings on Base mainnet (read-only) and a rebalance PLAN toward a strategy allocation.
 // Integer math only. Units are raw token units: stocks 8 decimals, USDC 6, WETH 18.
@@ -144,3 +143,7 @@ export function planRebalance(o: { target: Allocation; exposure: Exposure[]; pri
     : "The wallet is already within $1 of the target for every tradable asset.");
   return { basis: "nav", totalValue: total.toString(), trades, rows, usdcBefore: usdcBefore.toString(), usdcAfter: usdcAfter.toString(), warnings };
 }
+
+// Share of the value that already sits where the target wants it (10000 = equal), and the largest gap.
+export const matchOf = (plan: RebalancePlan) => (plan.rows.length ? Math.max(0, 10000 - Math.round(plan.rows.reduce((s, r) => s + Math.abs(r.currentBps - r.targetBps), 0) / 2)) : 0);
+export const driftOf = (plan: RebalancePlan) => plan.rows.reduce((m, r) => Math.max(m, Math.abs(r.currentBps - r.targetBps)), 0);

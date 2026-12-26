@@ -2,8 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Client } from "@libsql/client";
-import type { State } from "../domain";
-import { seedState } from "../seed";
+import { emptyState, type State } from "../domain";
 import { ConfigError } from "../errors";
 
 import { appMode, type AppMode } from "../network";
@@ -69,7 +68,7 @@ export async function remoteTransact<T>(clientPromise: Promise<Client>, mode: Ap
     const row = (await client.execute({ sql: "SELECT data, version FROM app_state WHERE mode = ?", args: [mode] })).rows[0];
     if (!row) {
       // Concurrent first requests may both seed; only one insert wins and both re-read it.
-      await client.execute({ sql: "INSERT OR IGNORE INTO app_state (mode, data, version) VALUES (?, ?, 0)", args: [mode, JSON.stringify(seedState(mode === "demo"))] });
+      await client.execute({ sql: "INSERT OR IGNORE INTO app_state (mode, data, version) VALUES (?, ?, 0)", args: [mode, JSON.stringify(emptyState())] });
       continue;
     }
     const state = JSON.parse(String(row.data)) as State;
@@ -102,7 +101,7 @@ async function localTransact<T>(action: (state: State) => T | Promise<T>): Promi
       db.exec("BEGIN IMMEDIATE");
       let row = db.prepare("SELECT data FROM app_state WHERE id = 1").get() as { data: string } | undefined;
       if (!row) {
-        let state = seedState(mode === "demo");
+        let state = emptyState();
         // Import the initial prototype without deleting the original data.
         if (mode === "demo") {
           try { state = JSON.parse(await readFile(path.join(dir, "demo.json"), "utf8")); }

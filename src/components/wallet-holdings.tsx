@@ -12,7 +12,6 @@ import { AnimatedNumber, Bar, Donut, stagger, tokenClass } from "@/components/mo
 import { cn } from "@/lib/utils";
 import { tokenName } from "@/lib/assets";
 import { DECIMALS, type Asset, type Position, type RebalancePlan, type WalletSnapshot } from "@/lib/holdings";
-import type { SleeveView, ValuedAmount } from "@/lib/sleeves";
 
 // Real Base mainnet holdings (read-only) and shared plan views. Basefolio places no trades.
 export const usd = (v: string | bigint) => {
@@ -82,21 +81,19 @@ function PositionRow({ p, index }: { p: Position; index: number }) {
 export const toNum = (v: string) => Number(formatUnits(BigInt(v), 6));
 export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export type LinkedSleeve = SleeveView & { name: string; latestVersion: number };
-export type WalletData = WalletSnapshot & { sleeves: LinkedSleeve[]; free: ValuedAmount[] };
-export interface WalletState { data: WalletData | null; error: string; loading: boolean; load: () => Promise<void> }
-// One wallet read shared by the holdings card, the linked strategies and the agents.
-export function useWallet(user: string | null): WalletState {
-  const [data, setData] = useState<WalletData | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(!!user);
+export interface WalletState { data: WalletSnapshot | null; error: string; loading: boolean; load: () => Promise<void> }
+// One wallet read shared by a page. `own` reads the signed-in wallet; otherwise the public address is looked up.
+export function useWallet(address: string | null, own: boolean): WalletState {
+  const [data, setData] = useState<WalletSnapshot | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(!!address);
   const latest = useRef(0);
   const load = useCallback(async () => {
     const id = ++latest.current;
-    if (!user) { setData(null); setLoading(false); return; }
+    if (!address) { setData(null); setError(""); setLoading(false); return; }
     setLoading(true); setError("");
-    try { const next = await getJson<WalletData>("wallet/holdings"); if (id === latest.current) setData(next); }
+    try { const next = await (own ? getJson<WalletSnapshot>("wallet/holdings") : getJson<WalletSnapshot>("wallet/inspect", { address })); if (id === latest.current) setData(next); }
     catch (e) { if (id === latest.current) setError((e as Error).message); }
     finally { if (id === latest.current) setLoading(false); }
-  }, [user]);
+  }, [address, own]);
   useEffect(() => { setData(null); load(); }, [load]);
   return { data, error, loading, load };
 }
@@ -112,7 +109,7 @@ export function WalletHoldings({ data, error, loading, load }: WalletState) {
       <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <span className={cn("live-dot", !data && "opacity-40")} aria-hidden="true" />
-            Wallet on Base mainnet
+            What this wallet holds
           </CardTitle>
         <CardAction>
           <Button size="sm" variant="outline" disabled={loading} onClick={() => load()}>
@@ -152,7 +149,7 @@ export function WalletHoldings({ data, error, loading, load }: WalletState) {
               </div>
               <div className="flex flex-col gap-4">
                 <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                  {([["Net value", data.netValue, ""], ["Strategy assets", data.strategyValue, ""], ["Debt", data.debtValue, "text-destructive"]] as const).map(([k, v, tone], i) => (
+                  {([["Net value", data.netValue, ""], ["USDC and stocks", data.strategyValue, ""], ["Debt", data.debtValue, "text-destructive"]] as const).map(([k, v, tone], i) => (
                     <div key={k} className="rise sheen min-w-0 rounded-xl border border-border bg-background/60 p-2.5 backdrop-blur sm:p-3" style={stagger(i + 1)}>
                       <p className="text-[11px] text-muted-foreground">{k}</p>
                       <AnimatedNumber className={cn("text-sm sm:text-lg", toNum(v) > 0 && tone)} value={toNum(v)} format={money} duration={1000 + i * 150} />
@@ -191,8 +188,8 @@ export function WalletHoldings({ data, error, loading, load }: WalletState) {
                   })}
                 </ul>
                 <p className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full bg-muted-foreground" />In wallet, can be rebalanced</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="bar-locked h-1.5 w-4 rounded-full bg-muted-foreground" />In pools or lending, never moved</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full bg-muted-foreground" />In the wallet</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="bar-locked h-1.5 w-4 rounded-full bg-muted-foreground" />In pools or lending</span>
                 </p>
               </div>
             </div>

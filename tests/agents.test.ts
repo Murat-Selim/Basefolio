@@ -6,7 +6,7 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { verifyTypedData, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { derisk, riskAgent, strategyAgent, type AgentContext } from "../src/lib/agents";
+import { derisk, riskAgent, strategyAgent } from "../src/lib/agents";
 import { validateAllocation, type Policy } from "../src/lib/domain";
 import type { WalletSnapshot } from "../src/lib/holdings";
 import {
@@ -57,20 +57,16 @@ test("payment checks: exact amount, our recipient, the signed-in payer, a short 
   assert.match(checkPayment({ ...ok, payload: { ...ok.payload, authorization: { ...ok.payload.authorization, validBefore: String(now + 86400) } } }, req, a.address, now)!, /too long/);
 });
 
-test("strategy agent: follows the user's strategies, applies the policy and plans only wallet trades", () => {
+test("strategy agent: plans toward the saved target, prices thin pools, and suggests one when there is none", () => {
   const s = snap({ exposure: [{ asset: "USDC", units: "1000000000", movableUnits: "1000000000", value: "1000000000", movableValue: "1000000000" }], prices: [price("USDC", 1), price("NVDAc", 100), price("AAPLc", 200)], strategyValue: "1000000000", netValue: "1000000000" });
-  const followed: AgentContext["portfolios"] = [
-    { id: "p1", name: "A", allocation: [{ token: "USDC", bps: 4000 }, { token: "NVDAc", bps: 6000 }], policy: { risk: "Growth", minUsdc: 1000, maxAsset: 6000 }, value: "300000000", driftBps: 600, maxDrawdownBps: 0, currentDrawdownBps: 0, returnBps: 0 },
-    { id: "p2", name: "B", allocation: [{ token: "USDC", bps: 4000 }, { token: "AAPLc", bps: 6000 }], policy: { risk: "Growth", minUsdc: 1000, maxAsset: 6000 }, value: "100000000", driftBps: 100, maxDrawdownBps: 0, currentDrawdownBps: 0, returnBps: 0 },
-  ];
-  const r = strategyAgent({ snapshot: s, policy: balanced, portfolios: followed });
-  assert.deepEqual(validateAllocation(r.allocation, balanced), []);
-  const w = Object.fromEntries(r.allocation.map(a => [a.token, a.bps]));
-  assert.ok(w.NVDAc > w.AAPLc && w.NVDAc <= 4000 && w.USDC >= 3000, "blend weighted by paper value, then capped");
-  assert.ok(r.walletPlan.trades.every(t => t.side === "buy"), "all cash: the plan only buys");
-  assert.match(r.explanation, /2 strategies you follow/);
-  assert.deepEqual(r.suggestions.map(x => x.portfolioId), ["p1"], "only the drifted portfolio gets a rebalance suggestion");
-  const empty = strategyAgent({ snapshot: s, policy: balanced, portfolios: [] });
+  const target = { name: "Mine", allocation: [{ token: "USDC" as const, bps: 4000 }, { token: "NVDAc" as const, bps: 4000 }, { token: "AAPLc" as const, bps: 2000 }] };
+  const r = strategyAgent({ snapshot: s, policy: balanced, target, market: [{ token: "NVDAc", liquidity: "thin", buyCostBps: 2271, sellCostBps: 9219 }, { token: "AAPLc", liquidity: "good", buyCostBps: 90, sellCostBps: 50 }] });
+  assert.deepEqual(r.allocation, target.allocation, "the user's own target is not changed");
+  assert.deepEqual(r.walletPlan.trades.map(t => [t.side, t.token]), [["buy", "NVDAc"], ["buy", "AAPLc"]]);
+  assert.match(r.findings[0].title, /Buying NVDAc is expensive/); assert.equal(r.findings[0].severity, "high");
+  assert.ok(!r.findings.some(f => /AAPLc is expensive/.test(f.title)));
+  assert.match(r.explanation, /your target "Mine"/);
+  const empty = strategyAgent({ snapshot: s, policy: balanced });
   assert.match(empty.explanation, /core basket/);
   assert.deepEqual(validateAllocation(empty.allocation, balanced), []);
 });
@@ -88,8 +84,7 @@ test("risk agent: health factor, leverage, concentration, negative cash and out-
       { protocol: "aerodrome", kind: "lp", label: "NVDAc/USDC", assets: [], debt: [], value: "0", inRange: false },
     ],
   });
-  const portfolios: AgentContext["portfolios"] = [{ id: "p", name: "Hot", allocation: [{ token: "USDC", bps: 6000 }, { token: "NVDAc", bps: 4000 }], policy: balanced, value: "1", driftBps: 0, maxDrawdownBps: 2000, currentDrawdownBps: 1600, returnBps: -1600 }];
-  const r = riskAgent({ snapshot: s, policy: balanced, portfolios });
+  const r = riskAgent({ snapshot: s, policy: balanced });
   const titles = r.findings.map(f => `${f.severity}:${f.title}`);
   assert.ok(titles.some(t => /^high:Morpho NVDAc: health 1.15/.test(t)), titles.join(" | "));
   assert.match(r.findings[0].detail + r.findings.map(f => f.detail).join(), /13\.0% would allow liquidation/);
@@ -98,14 +93,11 @@ test("risk agent: health factor, leverage, concentration, negative cash and out-
   assert.ok(titles.some(t => /^high:Net USDC is negative/.test(t)));
   assert.ok(titles.some(t => /^medium:1 pool position is out of range/.test(t)));
   assert.ok(titles.some(t => /^low:Old prices/.test(t)));
-  assert.ok(titles.some(t => /^medium:Hot: 16\.0% below its peak/.test(t)));
   assert.equal(r.findings[0].severity, "high", "most severe first");
   assert.equal(r.level, "High"); assert.ok(r.score! < 50);
   assert.deepEqual(validateAllocation(r.allocation, balanced), []);
   assert.equal(r.allocation.find(a => a.token === "USDC")!.bps, 6500, "one more step of cash than the 30% floor (+10) after a 35% cap");
-  assert.deepEqual(r.suggestions.map(x => [x.portfolioId, x.kind]), [["p", "derisk"]]);
-  assert.deepEqual(r.suggestions[0].allocation, derisk(portfolios[0].allocation, balanced));
-  assert.deepEqual(validateAllocation(r.suggestions[0].allocation, balanced), []);
+  assert.deepEqual(validateAllocation(derisk(r.allocation, balanced), balanced), []);
 });
 
 test("API: x402 run flow settles only after the report, rejects reuse, and applies a suggestion with approval", async () => {
@@ -128,8 +120,6 @@ test("API: x402 run flow settles only after the report, rejects reuse, and appli
     const cookie = `bf-session=${(await call("auth/verify", { id: challenge.id, signature: await wallet.signMessage({ message: challenge.message }) })).cookies.get("bf-session")!.value}`;
     const boot = await (await call("bootstrap", undefined, cookie)).json();
     assert.deepEqual(boot.agents, { network: "Base mainnet", price: "100000", payTo: "0xf0E1D5A1Aa4DdA4E24115831f887a95064d8cF8A", ready: true });
-    // A paper portfolio at the concentration cap, so the risk agent suggests a lower-risk version.
-    await transact(s => { s.portfolios.push({ id: "pf1", user: wallet.address.toLowerCase(), strategyId: "sample-1", version: 1, allocation: [{ token: "USDC", bps: 6000 }, { token: "NVDAc", bps: 4000 }], policy: balanced, amount: "1000000000", createdAt: new Date().toISOString() }); });
 
     const first = await call("agents/risk/run", { policy: balanced }, cookie);
     assert.equal(first.status, 402);
@@ -150,8 +140,7 @@ test("API: x402 run flow settles only after the report, rejects reuse, and appli
     const { run } = await paid.json();
     assert.equal(run.status, "paid"); assert.equal(run.amount, "100000");
     assert.ok(run.report.findings.some((f: { title: string }) => /health 1\.25/.test(f.title)), "Morpho position from the fake chain");
-    const suggestion = run.report.suggestions.find((x: { portfolioId: string }) => x.portfolioId === "pf1");
-    assert.ok(suggestion, "the capped paper portfolio gets a suggestion");
+    assert.deepEqual(run.report.policy, balanced);
 
     assert.equal((await call("agents/risk/run", { policy: balanced }, cookie, { [HEADER_SIGNATURE]: header })).status, 409, "a payment authorization works once");
 
@@ -170,11 +159,15 @@ test("API: x402 run flow settles only after the report, rejects reuse, and appli
     assert.deepEqual(runs.map((r: { status: string }) => r.status), ["failed", "failed", "paid"]);
     assert.ok(runs.every((r: Record<string, unknown>) => !("nonce" in r)), "nonces stay on the server");
 
-    const day = (await (await call("bootstrap", undefined, cookie)).json()).paper.day;
-    assert.equal((await call("portfolios/pf1/apply-suggestion", { runId: run.id, suggestionId: suggestion.id, approved: false, expectedDay: day }, cookie)).status, 400);
-    const applied = await call("portfolios/pf1/apply-suggestion", { runId: run.id, suggestionId: suggestion.id, approved: true, expectedDay: day }, cookie);
-    assert.equal(applied.status, 200);
-    assert.deepEqual((await applied.json()).portfolio.allocation, suggestion.allocation);
-    assert.equal((await call("portfolios/pf1/apply-suggestion", { runId: run.id, suggestionId: suggestion.id, approved: true, expectedDay: day }, cookie)).status, 409);
+    const apply = (approved: boolean) => call("target/apply", { runId: run.id, approved }, cookie);
+    assert.equal((await apply(false)).status, 400);
+    assert.equal((await apply(true)).status, 200);
+    assert.equal((await apply(true)).status, 409);
+    const { target } = await (await call("bootstrap", undefined, cookie)).json();
+    assert.deepEqual([target.source, target.allocation, target.policy], ["agent", run.report.allocation, balanced]);
+    assert.ok(!("user" in target));
+    // A report from before targets existed has no limits, so it cannot become one.
+    await transact(s => { const r = s.agentRuns!.find(x => x.id === run.id)!; r.applied = []; delete r.report!.policy; });
+    assert.equal((await apply(true)).status, 404);
   } finally { delete g.basefolioMainnetReader; delete g.basefolioFacilitator; }
 });

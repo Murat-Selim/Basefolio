@@ -5,59 +5,58 @@ import os from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../src/app/api/[...path]/route";
+import type { ChainClient } from "../src/lib/chain";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-test("creator-to-copier access, immutable versions, consent and income",async()=>{
-  process.env.APP_MODE="demo"; process.env.DATA_DIR=await mkdtemp(path.join(os.tmpdir(),"basefolio-test-"));
-  async function call(route:string,body?:unknown,cookie="",origin="http://localhost:3000") {return (body===undefined?GET:POST)(new NextRequest(`http://localhost:3000/api/${route}`,{method:body===undefined?"GET":"POST",headers:{origin,cookie,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})}));}
-  const initial=await (await call("bootstrap")).json();assert.equal(initial.strategies.length,6);assert.ok(!JSON.stringify(initial).includes('"allocation"'));
-  assert.equal((await call("strategies/sample-1/details?version=1")).status,401);
-  assert.equal((await call("auth/demo",{role:"copier"},"","https://evil.test")).status,403);
+import { transact } from "../src/lib/server/store";
+
+const call = (route: string, body?: unknown, cookie = "", origin = "http://localhost:3000") => (body === undefined ? GET : POST)(new NextRequest(`http://localhost:3000/api/${route}`, { method: body === undefined ? "GET" : "POST", headers: { origin, cookie, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+const target = { name: "Mine", source: "custom", policy: { risk: "Balanced", minUsdc: 3000, maxAsset: 4000 }, allocation: [{ token: "USDC", bps: 6000 }, { token: "AAPLc", bps: 4000 }, { token: "METAc", bps: 0 }] };
+
+test("target: needs a session, is validated, private to its user, replaceable and removable", async () => {
+  process.env.APP_MODE = "demo"; process.env.DATA_DIR = await mkdtemp(path.join(os.tmpdir(), "basefolio-test-"));
+  delete process.env.TURSO_DATABASE_URL; delete process.env.AI_ENDPOINT;
+  assert.equal((await call("target", target)).status, 401);
+  assert.equal((await call("auth/demo", {}, "", "https://evil.test")).status, 403);
   // Next can normalize req.url to localhost while the browser uses 127.0.0.1.
-  const proxied=await POST(new NextRequest("http://localhost:3000/api/auth/demo",{method:"POST",headers:{host:"127.0.0.1:3000",origin:"http://127.0.0.1:3000","Content-Type":"application/json"},body:JSON.stringify({role:"creator"})}));
-  assert.equal(proxied.status,200);
-  const creator=(await call("auth/demo",{role:"creator"})).cookies.get("bf-session")!.value;
-  const cc=`bf-session=${creator}`;
-  const allocation=[{token:"USDC",bps:3000},{token:"NVDAc",bps:3000},{token:"AAPLc",bps:2500},{token:"MSFTc",bps:1500}];
-  const published=await call("strategies",{name:"API test strategy",description:"A balanced paper portfolio for integration tests.",category:"US technology",risk:"Balanced",price:"0.50",allocation,rules:"Monthly rebalance with explicit approval."},cc);
-  assert.equal(published.status,200);const id=(await published.json()).strategy.id;
-  const copier=(await call("auth/demo",{role:"copier"})).cookies.get("bf-session")!.value, cp=`bf-session=${copier}`;
-  assert.equal((await call(`strategies/${id}/details?version=1`,undefined,cp)).status,403);
-  assert.equal((await call(`strategies/${id}/purchase`,{version:1,expectedPrice:"999"},cp)).status,409);
-  const paid=await call(`strategies/${id}/purchase`,{version:1,expectedPrice:"500000"},cp);assert.equal(paid.status,200);assert.deepEqual((await paid.json()).split,{creator:"425000",platform:"50000",reward:"25000"});
-  assert.equal((await call(`strategies/${id}/purchase`,{version:1,expectedPrice:"500000"},cp)).status,409);
-  assert.equal((await call(`strategies/${id}/price`,{price:"1"},cp)).status,403);
-  assert.deepEqual((await (await call(`strategies/${id}/details?version=1`,undefined,cp)).json()).version.allocation,allocation);
-  assert.equal((await call(`strategies/${id}/version`,{allocation,rules:"New version rules; old version remains intact."},cc)).status,200);
-  assert.equal((await call(`strategies/${id}/details?version=2`,undefined,cp)).status,403);
-  assert.equal((await call(`strategies/${id}/price`,{price:"1"},cc)).status,200);
-  assert.equal((await (await call("creator/revenue",undefined,cc)).json()).revenue,"425000");
-  const policy={risk:"Conservative",minUsdc:5500,maxAsset:2500};
-  const adapted=await (await call(`strategies/${id}/personalize`,{version:1,policy},cp)).json();assert.ok(adapted.allocation.find((x:{token:string})=>x.token==="USDC").bps>=5500);
-  assert.equal((await call(`strategies/${id}/execute`,{version:1,policy,amount:"1000"},cp)).status,400);
-  assert.equal((await call(`strategies/${id}/execute`,{version:1,policy,amount:"1000",approved:true},cp)).status,200);
-  const state=await (await call("bootstrap",undefined,cp)).json();assert.equal(state.portfolios.length,1);assert.equal(state.purchases[0].price,"500000");
-  const pf=state.portfolios[0];assert.equal(pf.valuation.simulated,true);assert.equal(pf.valuation.value,"1000000000");assert.equal(pf.events,undefined);
-  assert.equal((await call(`portfolios/${pf.id}/rebalance`,{approved:true,expectedDay:state.paper.day},cp)).status,409);
-  assert.equal((await call(`portfolios/${pf.id}/rebalance`,{approved:true,expectedDay:state.paper.day},cc)).status,404);
-  assert.equal((await call("paper/advance",{days:0},cp)).status,400);
-  let paper=state;
-  for(let i=0;i<40 && !paper.portfolios[0].valuation.rebalance.needed;i++){assert.equal((await call("paper/advance",{days:90},cp)).status,200);paper=await (await call("bootstrap",undefined,cp)).json();}
-  const moved=paper.portfolios[0].valuation;assert.ok(moved.rebalance.needed);assert.ok(moved.series.length>1);
-  assert.equal((await call(`portfolios/${pf.id}/rebalance`,{expectedDay:paper.paper.day},cp)).status,400);
-  assert.equal((await call(`portfolios/${pf.id}/rebalance`,{approved:true,expectedDay:paper.paper.day-1},cp)).status,409);
-  const balanced=await (await call(`portfolios/${pf.id}/rebalance`,{approved:true,expectedDay:paper.paper.day},cp)).json();
-  assert.equal(balanced.portfolio.valuation.value,moved.value);assert.equal(balanced.portfolio.valuation.rebalance.needed,false);
-  assert.equal((await (await call("bootstrap",undefined,cc)).json()).portfolios.length,0);
-  await call("auth/logout",{},cp);assert.equal((await call(`strategies/${id}/details?version=1`,undefined,cp)).status,401);
-  const concurrent=await Promise.all([1,2].map(()=>call("strategies/sample-1/purchase",{version:1,expectedPrice:"250000"},cc)));
-  assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,409]);
-  const wallet=privateKeyToAccount(generatePrivateKey());
-  const challenge=await (await call("auth/challenge",{address:wallet.address})).json();
-  const signature=await wallet.signMessage({message:challenge.message});
-  assert.equal((await call("auth/verify",{id:challenge.id,signature})).status,200);
-  assert.equal((await call("auth/verify",{id:challenge.id,signature})).status,401);
-  process.env.APP_MODE="testnet";
-  assert.equal((await call("auth/demo",{role:"creator"})).status,403);
-  assert.equal((await call("paper/advance",{days:1},cc)).status,401);
-  assert.equal((await (await call("bootstrap")).json()).strategies.length,0);
+  const proxied = await POST(new NextRequest("http://localhost:3000/api/auth/demo", { method: "POST", headers: { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "Content-Type": "application/json" }, body: "{}" }));
+  assert.equal(proxied.status, 200);
+  const cookie = `bf-session=${(await call("auth/demo", {})).cookies.get("bf-session")!.value}`;
+  await transact(s => { s.targets = [{ user: "someone-else", name: "Secret", source: "custom", allocation: [{ token: "USDC", bps: 10000 }], policy: { risk: "Balanced", minUsdc: 0, maxAsset: 1 }, createdAt: "", updatedAt: "" }]; });
+  const boot = async () => (await call("bootstrap", undefined, cookie)).json();
+  assert.equal((await boot()).target, null, "another user's target never shows");
+
+  assert.equal((await call("target", { ...target, allocation: [{ token: "USDC", bps: 5000 }, { token: "AAPLc", bps: 5000 }] }, cookie)).status, 400, "over the 40% limit");
+  assert.equal((await call("target", { ...target, allocation: [{ token: "DOGE", bps: 10000 }] }, cookie)).status, 400);
+  assert.equal((await call("target", target, cookie)).status, 200);
+  assert.deepEqual((await boot()).target.allocation, target.allocation.slice(0, 2), "zero weights are dropped");
+  assert.equal((await call("target", { ...target, name: "Second" }, cookie)).status, 200);
+  assert.equal((await boot()).target.name, "Second");
+  assert.equal(await transact(s => s.targets!.length), 2, "one target per user");
+  assert.equal((await call("target/remove", {}, cookie)).status, 200);
+  assert.equal((await boot()).target, null);
+  assert.equal(await transact(s => s.targets!.length), 1);
+  assert.equal((await call("target/draft", { prompt: "large tech", policy: target.policy }, cookie)).status, 503, "no AI provider: says so instead of inventing a draft");
+});
+
+test("marketplace endpoints are gone, but a version bought earlier stays readable for its buyer only", async () => {
+  process.env.APP_MODE = "mainnet"; process.env.DATA_DIR = await mkdtemp(path.join(os.tmpdir(), "basefolio-legacy-"));
+  const address = "0x1111111111111111111111111111111111111111"; Object.assign(process.env, { NEXT_PUBLIC_REGISTRY_ADDRESS: address, NEXT_PUBLIC_MARKETPLACE_ADDRESS: address });
+  const login = async () => { const w = privateKeyToAccount(generatePrivateKey()), c = await (await call("auth/challenge", { address: w.address })).json(); return { user: w.address.toLowerCase(), cookie: `bf-session=${(await call("auth/verify", { id: c.id, signature: await w.signMessage({ message: c.message }) })).cookies.get("bf-session")!.value}` }; };
+  const buyer = await login(), stranger = await login();
+  await transact(s => {
+    s.strategies.push({ id: "old", chainId: "1", creator: "0xc", name: "Old", description: "", risk: "Balanced", versions: [{ version: 1, allocation: [{ token: "USDC", bps: 10000 }], rules: "hold", hash: "0x1", createdAt: "" }] });
+    s.purchases.push({ id: "p", user: buyer.user, strategyId: "old", version: 1, price: "100000", mode: "mainnet", createdAt: "" });
+  });
+  const g = globalThis as { basefolioChainClient?: ChainClient };
+  let access = true;
+  g.basefolioChainClient = { readContract: async () => access } as unknown as ChainClient;
+  try {
+    assert.deepEqual((await (await call("bootstrap", undefined, buyer.cookie)).json()).purchases, [{ strategyId: "old", version: 1, name: "Old" }]);
+    assert.equal((await (await call("purchases/old/1", undefined, buyer.cookie)).json()).version.rules, "hold");
+    assert.equal((await call("purchases/old/1", undefined, stranger.cookie)).status, 403);
+    assert.equal((await call("purchases/old/1")).status, 401);
+    access = false;
+    assert.equal((await call("purchases/old/1", undefined, buyer.cookie)).status, 403, "the chain decides");
+    for (const route of ["strategies", "strategies/old/purchase", "sleeves", "paper/advance"]) assert.equal((await call(route, {}, buyer.cookie)).status, 404);
+  } finally { delete g.basefolioChainClient; }
 });

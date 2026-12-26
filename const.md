@@ -2,6 +2,14 @@
 
 Kaynak: `basefolio_mvp_build_spec.md`. Bu dosya uygulama kodu veya ortam yapılandırması değildir.
 
+## Güncel ürün kararı (2026-12-26)
+- Marketplace, paper portföy, dilimler ve Pro abonelik yok; ayrıntı `basefolio_mvp_build_spec.md` bölüm 0. Aşağıdaki marketplace, paper, dilim, kurtarma ve %85/%10/%5 maddeleri geçmiş kaydıdır; kontratlar zincirde durur.
+- Hedef: `State.targets`, kullanıcı başına tek kayıt (`src/lib/domain.ts` `Target`). Validator'dan geçmeyen hedef kaydedilmez. Şablonlar ve paylaşım linki `src/lib/templates.ts`; linkte ad ve cüzdan yer almaz.
+- Uyarı eşikleri: sağlık < 1,50 uyarı, < 1,20 acil; hisse payı > limit; sapma >= 5 puan. $10 altı portföyde ağırlık uyarısı yok.
+- İşlem maliyeti: Aerodrome quoter, $1.000, NAV'a göre; <= %2 kolay, <= %10 sınırlı, üstü pahalı. Önbellek 5 dk.
+- Eski veriler silinmez: `strategies`, `purchases`, `portfolios`, `sleeves` kayıtları depoda kalır. Satın alınmış sürüm `GET purchases/:strategyId/:version` ile yalnız alıcısına (zincirde `hasAccess`) açılır.
+- Builder Code yalnız uygulamanın gönderdiği işlemlere eklenir; uygulama artık işlem göndermediği için şu an kullanılmıyor (`src/lib/chain.ts`).
+
 ## Ürün ve kapsam
 - Ürün: Basefolio — Create → Publish → Copy → Earn.
 - Roller: Creator, Copier, Platform.

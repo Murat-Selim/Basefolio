@@ -108,7 +108,7 @@ test("API: holdings need a wallet session", async () => {
   (globalThis as { basefolioMainnetReader?: MainnetReader }).basefolioMainnetReader = fakeReader(wallet.address);
   try {
     assert.equal((await call("wallet/holdings")).status, 401);
-    const demo = `bf-session=${(await call("auth/demo", { role: "copier" })).cookies.get("bf-session")!.value}`;
+    const demo = `bf-session=${(await call("auth/demo", {})).cookies.get("bf-session")!.value}`;
     assert.equal((await call("wallet/holdings", undefined, demo)).status, 400, "a demo login has no wallet to read");
     const challenge = await (await call("auth/challenge", { address: wallet.address })).json();
     const signed = await call("auth/verify", { id: challenge.id, signature: await wallet.signMessage({ message: challenge.message }) });
@@ -116,6 +116,16 @@ test("API: holdings need a wallet session", async () => {
     const holdings = await call("wallet/holdings", undefined, cookie);
     assert.equal(holdings.status, 200);
     assert.ok((await holdings.json()).positions.length >= 5);
+    // Any public address can be looked up without a session; bad input and floods are refused.
+    const looked = await call("wallet/inspect", { address: wallet.address });
+    assert.equal(looked.status, 200); assert.ok((await looked.json()).positions.length >= 5);
+    assert.equal((await call("wallet/inspect", { address: "0x123" })).status, 400);
+    const { inspectWallet, TooManyReads } = await import("../src/lib/server/inspect");
+    const at = Date.now() + 1000, other = () => privateKeyToAccount(generatePrivateKey()).address;
+    for (let i = 0; i < 10; i++) await inspectWallet(other(), "busy", at);
+    await assert.rejects(inspectWallet(other(), "busy", at), TooManyReads);
+    assert.ok(await inspectWallet(wallet.address, "busy", at), "a cached address costs no new read");
+    assert.ok(await inspectWallet(other(), "someone-else", at));
   } finally { delete (globalThis as { basefolioMainnetReader?: MainnetReader }).basefolioMainnetReader; }
 });
 

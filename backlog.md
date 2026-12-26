@@ -2,6 +2,12 @@
 
 Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı. Tamamlanan uygulama işleri, gerçek testnet E2E kabulü anlamına gelmez.
 
+## Güncel yön — cüzdan asistanı (2026-12-26)
+- [x] PIVOT-01: Marketplace, paper portföy, dilim ve Creator Dashboard'u kaldır; Discover, My wallet, My target ekranlarını kur; ajanları hedefe bağla.
+- [ ] PIVOT-02: Mainnet'teki 1 numaralı strateji kontrattan hâlâ satın alınabilir. Sahibi cüzdanıyla `retireVersion(1, 1)` çağırmalı veya admin marketplace'i `pause` etmeli.
+- [ ] PIVOT-03: Kullanıcı talebini ölç: tokenized hisse tutan cüzdan sayısı ve 5-10 kullanıcı görüşmesi.
+- Geçersiz kalanlar: ACCESS-01, UI-04, AI-01, PRICE-01 (paper kısmı), E2E-01, REP-01, AGENT-03, V2-01. AGENT-02, WALLET-02, UPG-01, DEFI-REG-01 ve MAINNET-01'in hosting adımları açık.
+
 ## P0 — Hazırlık
 - [x] PREP-01: MVP belgesini incele; ortak yönergeleri ve takip dosyalarını oluştur.
 - [x] PREP-02: Kullanıcının görselini tasarım referansı olarak belgele.

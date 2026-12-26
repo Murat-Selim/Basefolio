@@ -94,7 +94,8 @@ export async function withProvider(kind: AgentKind, ctx: AgentContext, report: A
           weights: currentWeights(ctx.snapshot).map(w => ({ token: w.token, bps: w.bps })),
           netValueUsdc: ctx.snapshot.strategyValue, debtUsdc: ctx.snapshot.debtValue,
           positions: ctx.snapshot.positions.map(p => ({ protocol: p.protocol, kind: p.kind, label: p.label, valueUsdc: p.value, healthFactorBps: p.healthFactorBps, inRange: p.inRange })),
-          paperPortfolios: ctx.portfolios.map(p => ({ name: p.name, allocation: p.allocation, driftBps: p.driftBps, currentDrawdownBps: p.currentDrawdownBps })),
+          target: ctx.target,
+          liquidity: ctx.market,
           rules: { summary: report.summary, findings: report.findings, allocation: report.allocation },
         },
       }),
@@ -102,8 +103,8 @@ export async function withProvider(kind: AgentKind, ctx: AgentContext, report: A
     if (!r.ok) throw new Error(`status ${r.status}`);
     const out = providerResponse.parse(await r.json());
     const next: AgentReport = { ...report, source: "provider", explanation: out.explanation, summary: out.summary || report.summary };
-    // A linked strategy's target is the creator's; the AI text may explain it but not replace it.
-    if (out.allocation && !(ctx.sleeve && kind === "strategy")) {
+    // When the user has a target, the strategy agent plans toward it; the AI text may explain it but not replace it.
+    if (out.allocation && !(ctx.target && kind === "strategy")) {
       const errors = validateAllocation(out.allocation, ctx.policy);
       if (errors.length) next.notes = [...next.notes, `The AI allocation was rejected by the Policy Validator (${errors.join(" ")}); the rules-based allocation is shown.`];
       else { next.allocation = out.allocation; next.walletPlan = planRebalance({ target: out.allocation, exposure: ctx.snapshot.exposure, prices: ctx.snapshot.prices }); }

@@ -1,10 +1,9 @@
 import type { Address } from "viem";
-import type { Token } from "./paper";
+import type { Token } from "./domain";
 
 // Coinbase-issued tokenized stocks on Base (B20 precompiles). Source: https://www.base.org/stocks,
 // listed 2026-12-06 and checked onchain on Base mainnet (symbol, name, 8 decimals).
-// Reference data only: Basefolio does not trade them. Paper portfolios use simulated prices (src/lib/paper.ts),
-// and these tokens have no Base Sepolia deployment. Coinbase offers them only in eligible non-US jurisdictions.
+// Reference data only: Basefolio does not trade them. These tokens have no Base Sepolia deployment. Coinbase offers them only in eligible non-US jurisdictions.
 export type StockToken = Exclude<Token, "USDC">;
 // navFeed: Chainlink NAV aggregator (8 decimals, value per raw token = equity price x multiplier),
 // from api.coinbase.com/v1/tokenized-stocks/nav-feeds, checked onchain 2026-12-12.

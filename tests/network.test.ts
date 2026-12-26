@@ -39,22 +39,21 @@ test("mainnet mode: wallet sign-in names chain 8453, demo login is off, storage 
   const wallet = privateKeyToAccount(generatePrivateKey());
 
   process.env.APP_MODE = "demo";
-  assert.equal((await (await call("bootstrap")).json()).strategies.length, 6, "demo has sample strategies");
+  assert.equal((await call("auth/demo", {})).status, 200, "demo has a guest login");
 
   process.env.APP_MODE = "mainnet";
   const boot = await (await call("bootstrap")).json();
   assert.equal(boot.mode, "mainnet");
-  assert.equal(boot.strategies.length, 0, "mainnet starts empty: no demo or testnet data");
-  assert.equal((await call("auth/demo", { role: "creator" })).status, 403);
+  assert.equal((await call("auth/demo", {})).status, 403);
   const challenge = await (await call("auth/challenge", { address: wallet.address })).json();
   assert.match(challenge.message, /Chain ID: 8453\n/);
   const verified = await call("auth/verify", { id: challenge.id, signature: await wallet.signMessage({ message: challenge.message }) });
   assert.equal(verified.status, 200);
   const cookie = `bf-session=${verified.cookies.get("bf-session")!.value}`;
-  assert.equal((await call("paper/advance", { days: 1 }, cookie)).status, 403, "simulation clock is demo only");
+  assert.equal((await call("agents/runs", undefined, cookie)).status, 200);
 
   process.env.APP_MODE = "testnet";
   const testnet = await (await call("auth/challenge", { address: wallet.address })).json();
   assert.match(testnet.message, /Chain ID: 84532\n/);
-  assert.equal((await call("creator/revenue", undefined, cookie)).status, 401, "a mainnet session is not valid in testnet storage");
+  assert.equal((await call("agents/runs", undefined, cookie)).status, 401, "a mainnet session is not valid in testnet storage");
 });
