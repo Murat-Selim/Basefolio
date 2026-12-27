@@ -56,7 +56,7 @@ function StockCard({ stock, data, index, onOpen }: { stock: StockAsset; data?: M
 
 function StockDialog({ stock, data, day, held, onClose }: { stock: StockAsset | null; data?: MarketStock; day?: string | null; held?: string; onClose: () => void }) {
   const move = data ? moveBps(data.usd8, data.previousUsd8) : null;
-  const buyCost = data?.buyCostBps ?? null, inTemplates = stock ? TEMPLATES.filter((t) => t.allocation.some((a) => a.token === stock.token)) : [];
+  const inTemplates = stock ? TEMPLATES.filter((t) => t.allocation.some((a) => a.token === stock.token)) : [];
   return (
     <Dialog open={!!stock} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
@@ -71,7 +71,6 @@ function StockDialog({ stock, data, day, held, onClose }: { stock: StockAsset | 
               {held && <div><dt>You hold</dt><dd>{usd(held)}</dd></div>}
             </dl>
             <Button asChild size="lg"><a href={swapUrl(stock)} target="_blank" rel="noreferrer">Swap on Uniswap <ExternalLink data-icon="inline-end" /></a></Button>
-            <p className="text-xs leading-5 text-muted-foreground">{buyCost !== null && buyCost > 200 && <span className="text-warning">Buying $1,000 costs about {(buyCost / 100).toFixed(0)}% over the NAV price on Aerodrome right now; Uniswap may differ. </span>}Opens a separate site with {stock.token} selected. Compare its price with the NAV price before you confirm.</p>
             {inTemplates.length > 0 && (
               <div className="flex flex-col gap-2 text-sm"><h3 className="font-medium">Ready-made targets with {stock.name}</h3>
                 <div className="flex flex-wrap gap-2">{inTemplates.map((t) => <Button key={t.id} asChild size="sm" variant="outline"><Link href={`/target?template=${t.id}`}>{t.name}</Link></Button>)}</div>
