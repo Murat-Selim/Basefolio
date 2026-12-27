@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { isAddress, verifyMessage, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { TARGET_SOURCES, TOKENS, allocationSchema, policySchema, validateAllocation, type State, type Target } from "@/lib/domain";
@@ -9,6 +9,7 @@ import { isOnchain, networkFor } from "@/lib/network";
 import { chainClient, contractAddresses, marketplaceAbi } from "@/lib/chain";
 import { readWallet } from "@/lib/server/wallet";
 import { TooManyReads, inspectWallet } from "@/lib/server/inspect";
+import { recordAll, recordVisit } from "@/lib/server/history";
 import { market } from "@/lib/server/market";
 import { AGENTS, type AgentKind } from "@/lib/agents";
 import { agentInfo, buildReport, checkPayment, facilitator, paymentRequired, requirements } from "@/lib/server/agents";
@@ -105,9 +106,16 @@ async function draftRoute(req:NextRequest,body:Record<string,unknown>) {
   const errors=validateAllocation(parsed.data.allocation,policy); if(errors.length) throw new ApiError(`The AI draft broke your limits: ${errors.join(" ")}`,502);
   return NextResponse.json(parsed.data,{headers:{"Cache-Control":"no-store"}});
 }
+const digest=(v:string)=>createHash("sha256").update(v).digest();
 async function handle(req:NextRequest) {
   const url=new URL(req.url), route=url.pathname.replace(/^\/api\//,"");
   const origin=process.env.APP_ORIGIN || `${url.protocol}//${req.headers.get("host") ?? url.host}`;
+  // Called by the daily scheduled job, not by a browser: a shared secret replaces the origin check.
+  if(req.method==="POST" && route==="cron/values") {
+    const secret=process.env.CRON_SECRET?.trim(); if(!secret) throw new ApiError("Endpoint not found.",404);
+    if(!timingSafeEqual(digest(req.headers.get("authorization") ?? ""),digest(`Bearer ${secret}`))) throw new ApiError("Not allowed.",401);
+    return NextResponse.json(await recordAll(),{headers:{"Cache-Control":"no-store"}});
+  }
   let body: Record<string,unknown>={};
   if(req.method==="POST") {
     if(req.headers.get("origin")!==origin) throw new ApiError("Invalid request origin.",403);
@@ -118,7 +126,10 @@ async function handle(req:NextRequest) {
   if(req.method==="GET" && route==="market") return NextResponse.json(await market(),{headers:{"Cache-Control":"no-store"}});
   if(req.method==="GET" && route==="wallet/holdings") {
     const user=await transact(s=>walletUser(req,s));
-    return NextResponse.json(await readWallet(user),{headers:{"Cache-Control":"no-store"}});
+    const snapshot=await readWallet(user);
+    // Saving today's value must not stop the wallet from showing.
+    const history=await recordVisit(snapshot).catch(e=>{ console.error("Value history not saved",(e as Error).message); return undefined; });
+    return NextResponse.json({...snapshot,history},{headers:{"Cache-Control":"no-store"}});
   }
   if(req.method==="POST" && route==="wallet/inspect") {
     const address=z.string().trim().parse(body.address);

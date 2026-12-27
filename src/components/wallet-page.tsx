@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { AddressForm } from "@/components/address-form";
 import { AgentsPanel, type AgentsInfo, type PublicTarget } from "@/components/agents";
 import { stagger } from "@/components/motion";
+import { ValueHistory } from "@/components/value-history";
 import { WalletHoldings, type WalletState } from "@/components/wallet-holdings";
 import { walletAlerts, type WalletAlert } from "@/lib/alerts";
 import { driftOf, matchOf, planRebalance } from "@/lib/holdings";
@@ -39,6 +40,8 @@ export function WalletPage({ address, own, wallet, target, agents, signPayment, 
   const s = wallet.data, alerts = s ? walletAlerts(s, target) : [];
   const plan = s && target && BigInt(s.strategyValue) > 0n ? planRebalance({ target: target.allocation, exposure: s.exposure, prices: s.prices }) : null;
   const hasRead = !!s && s.positions.length > 0;
+  // An urgent alert always comes first; otherwise the value leads the page.
+  const urgent = alerts.some((a) => a.severity === "high"), history = own && s?.history ? <ValueHistory days={s.history} /> : null;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -46,6 +49,7 @@ export function WalletPage({ address, own, wallet, target, agents, signPayment, 
         {!own && <Button variant="outline" asChild><Link href="/">Look at another address</Link></Button>}
       </div>
       {!own && <Alert><AlertTitle>Read-only view</AlertTitle><AlertDescription>Anyone can see these balances onchain. {target ? "Alerts use your saved target." : "Connect your own wallet to save a target and get alerts about it."}</AlertDescription></Alert>}
+      {!urgent && history}
       {hasRead && (
         <section aria-label="What needs attention">
           {alerts.length ? <ul className="flex flex-col gap-2">{alerts.map((a, i) => <AlertRow key={a.id} a={a} first={i === 0} />)}</ul> : (
@@ -54,6 +58,7 @@ export function WalletPage({ address, own, wallet, target, agents, signPayment, 
           <p className="mt-2 text-xs text-muted-foreground">Checked when you open or refresh this page, not in the background. Loan health on Morpho is estimated from NAV prices; the protocol uses its own.</p>
         </section>
       )}
+      {urgent && history}
       {hasRead && (
         <Card className="rise" style={stagger(1)}><CardContent className="flex flex-wrap items-center justify-between gap-4 py-1">
           <div className="flex items-center gap-3"><TargetIcon className="size-5 shrink-0 text-ring" aria-hidden="true" />

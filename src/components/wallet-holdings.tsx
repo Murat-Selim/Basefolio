@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AnimatedNumber, Bar, Donut, stagger, tokenClass } from "@/components/motion";
 import { cn } from "@/lib/utils";
 import { tokenName } from "@/lib/assets";
+import type { DayValue } from "@/lib/history";
 import { DECIMALS, type Asset, type Position, type RebalancePlan, type WalletSnapshot } from "@/lib/holdings";
 
 // Real Base mainnet holdings (read-only) and shared plan views. Basefolio places no trades.
@@ -81,16 +82,17 @@ function PositionRow({ p, index }: { p: Position; index: number }) {
 export const toNum = (v: string) => Number(formatUnits(BigInt(v), 6));
 export const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export interface WalletState { data: WalletSnapshot | null; error: string; loading: boolean; load: () => Promise<void> }
+type WalletRead = WalletSnapshot & { history?: DayValue[] }; // history: own wallet only
+export interface WalletState { data: WalletRead | null; error: string; loading: boolean; load: () => Promise<void> }
 // One wallet read shared by a page. `own` reads the signed-in wallet; otherwise the public address is looked up.
 export function useWallet(address: string | null, own: boolean): WalletState {
-  const [data, setData] = useState<WalletSnapshot | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(!!address);
+  const [data, setData] = useState<WalletRead | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(!!address);
   const latest = useRef(0);
   const load = useCallback(async () => {
     const id = ++latest.current;
     if (!address) { setData(null); setError(""); setLoading(false); return; }
     setLoading(true); setError("");
-    try { const next = await (own ? getJson<WalletSnapshot>("wallet/holdings") : getJson<WalletSnapshot>("wallet/inspect", { address })); if (id === latest.current) setData(next); }
+    try { const next = await (own ? getJson<WalletRead>("wallet/holdings") : getJson<WalletRead>("wallet/inspect", { address })); if (id === latest.current) setData(next); }
     catch (e) { if (id === latest.current) setError((e as Error).message); }
     finally { if (id === latest.current) setLoading(false); }
   }, [address, own]);

@@ -13,16 +13,12 @@ import { stagger, tokenClass, tokenVar } from "@/components/motion";
 import { getJson, usd } from "@/components/wallet-holdings";
 import { STOCKS, tokenName, type StockAsset } from "@/lib/assets";
 import type { WalletSnapshot } from "@/lib/holdings";
-import { venuesOf, type LiquidityLevel, type Market, type MarketStock } from "@/lib/market";
+import { venuesOf, type Market, type MarketStock } from "@/lib/market";
 import { TEMPLATES } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
 const riskBadge = { Conservative: "conservative", Balanced: "balanced", Growth: "growth" } as const;
 const riskLabel = { Conservative: "Cautious", Balanced: "Balanced", Growth: "Growth" } as const;
-const levels: Record<LiquidityLevel, { label: string; badge: "conservative" | "growth" | "destructive" | "secondary" }> = {
-  good: { label: "Easy to trade", badge: "conservative" }, limited: { label: "Limited", badge: "growth" },
-  thin: { label: "Costly to trade", badge: "destructive" }, unknown: { label: "Not measured", badge: "secondary" },
-};
 const price = (usd8: string) => (Number(usd8) / 1e8).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const cost = (bps: number | null) => (bps === null ? "not available" : bps <= 0 ? "no cost against NAV" : `about ${(bps / 100).toFixed(1)}% ($${(bps / 10).toFixed(0)})`);
 const ticker = (t: string) => t.replace(/c$/, "");
@@ -42,7 +38,7 @@ function SectionHead({ title, children, action }: { title: string; children?: Re
   );
 }
 
-function StockCard({ stock, data, held, index, onOpen }: { stock: StockAsset; data?: MarketStock; held?: number; index: number; onOpen: () => void }) {
+function StockCard({ stock, data, index, onOpen }: { stock: StockAsset; data?: MarketStock; index: number; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="stock-card rise lift flex flex-col gap-4 rounded-xl border border-border bg-card p-4" style={{ ...stagger(index), ["--tone" as string]: tokenVar(stock.token) }}>
       <span className="flex items-center gap-3">
@@ -50,11 +46,6 @@ function StockCard({ stock, data, held, index, onOpen }: { stock: StockAsset; da
         <span className="min-w-0"><span className="block truncate font-semibold">{stock.name}</span><span className="block text-xs text-muted-foreground">{stock.token}</span></span>
       </span>
       {data ? <span className="metric-value text-xl">{data.usd8 ? price(data.usd8) : "—"}</span> : <Skeleton className="h-7 w-24" />}
-      <span className="mt-auto flex flex-wrap items-center gap-1.5">
-        {data ? <Badge variant={levels[data.liquidity].badge}>{levels[data.liquidity].label}</Badge> : <Skeleton className="h-5 w-20" />}
-        {data?.stale && <Badge variant="secondary">Old price</Badge>}
-        {held !== undefined && <Badge variant="balanced">You hold {held.toFixed(1)}%</Badge>}
-      </span>
     </button>
   );
 }
@@ -110,9 +101,7 @@ export function Discover({ wallet, signedIn, onConnect }: { wallet: WalletSnapsh
   const load = useCallback(() => { setFailed(""); getJson<Market>("market").then(setMarket).catch((e) => setFailed((e as Error).message)); }, []);
   useEffect(load, [load]);
   const of = (t: string) => market?.stocks.find((s) => s.token === t);
-  const total = wallet ? Number(wallet.strategyValue) : 0;
   const exposure = (t: string) => { const e = wallet?.exposure.find((x) => x.asset === t); return e && BigInt(e.value) > 0n ? e.value : undefined; };
-  const held = (t: string) => { const v = exposure(t); return v && total > 0 ? (Number(v) / total) * 100 : undefined; };
   const shown = STOCKS.filter((s) => filter === "all" || (filter === "easy" ? of(s.token)?.liquidity === "good" : venuesOf(s.token).morpho > 0 || venuesOf(s.token).aave));
   return (
     <div className="flex flex-col gap-16">
@@ -130,15 +119,12 @@ export function Discover({ wallet, signedIn, onConnect }: { wallet: WalletSnapsh
         <SectionHead title="Ten stocks you can hold on Base" action={
           <ToggleGroup type="single" value={filter} onValueChange={(v) => v && setFilter(v)} spacing={2} aria-label="Filter stocks">
             <ToggleGroupItem value="all">All</ToggleGroupItem><ToggleGroupItem value="easy">Easy to trade</ToggleGroupItem><ToggleGroupItem value="collateral">Usable as collateral</ToggleGroupItem>
-          </ToggleGroup>}>
-          The label shows what a $1,000 trade costs right now, in the worse direction: up to 2% is easy, over 10% is costly.
-        </SectionHead>
+          </ToggleGroup>} />
         {failed && <Alert variant="destructive" className="mb-4"><AlertTriangle /><AlertTitle>Prices could not be loaded</AlertTitle><AlertDescription>{failed} <Button size="sm" variant="outline" onClick={load}>Try again</Button></AlertDescription></Alert>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          {shown.map((s, i) => <StockCard key={s.token} stock={s} index={i} data={of(s.token) ?? (failed ? { token: s.token, usd8: null, updatedAt: null, stale: false, buyCostBps: null, sellCostBps: null, liquidity: "unknown" } : undefined)} held={held(s.token)} onOpen={() => setOpen(s)} />)}
+          {shown.map((s, i) => <StockCard key={s.token} stock={s} index={i} data={of(s.token) ?? (failed ? { token: s.token, usd8: null, updatedAt: null, stale: false, buyCostBps: null, sellCostBps: null, liquidity: "unknown" } : undefined)} onOpen={() => setOpen(s)} />)}
         </div>
         {filter === "easy" && !shown.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{market ? "No stock is easy to trade at this size right now." : failed ? "Trade costs are not available." : "Measuring trade costs…"}</p>}
-        {market && <p className="mt-3 text-xs text-muted-foreground">Chainlink NAV prices and Aerodrome quotes, read {new Date(market.readAt).toLocaleTimeString()}. NAV holds its last value while the US market is closed.</p>}
       </section>
 
       <section aria-label="Ready-made targets">

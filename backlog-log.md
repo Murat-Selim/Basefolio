@@ -191,3 +191,12 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Ajanlar: hedefe göre çalışır, Strategy ajanı işlem maliyetini de kontrol eder, öneri onayla hedef olur.
 - Düzeltme: `.claude/launch.json` QA ayarları `TURSO_DATABASE_URL`'i boşaltmaya çalışıyordu, `.env.local` geri dolduruyordu. İlk tarayıcı denemesinde gerçek Turso'nun `demo` satırı açıldı (yalnız bootstrap okuması; süresi geçmiş oturum temizliği). Ayarlar artık yerel dosya kullanır.
 - Doğrulama: `reports/2026-12-26-wallet-assistant.md`.
+
+## 2026-12-27 — Discover hisse kartları sadeleşti
+- Kullanıcı isteği: kartta yalnızca isim ve fiyat. Maliyet etiketi, "You hold" etiketi, bölüm açıklaması ve alt not kaldırıldı; ayrıntılar karta tıklayınca açılan pencerede.
+- Doğrulama: tsc temiz, 29 test geçti, tarayıcıda 1280 ve 375 px kontrol edildi.
+
+## 2026-12-27 — TRACK-01 değer geçmişi
+- My wallet'ta "Value over time": 7 gün, 30 gün, tümü; son kayda göre değişim; tablo görünümü. Acil uyarı varsa grafik onun altına iner.
+- `POST /api/cron/values` (`CRON_SECRET`) ve Netlify zamanlanmış fonksiyonu eklendi. Eksik okuma geçmişe yazılmaz.
+- Doğrulama: 31 test, tsc, next build; tarayıcıda örnek geçmişle 1280 ve 375 px. Netlify'daki zamanlanmış çalışma denenmedi.

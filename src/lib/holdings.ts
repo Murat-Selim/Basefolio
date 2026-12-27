@@ -28,6 +28,7 @@ export interface WalletSnapshot {
   positions: Position[]; prices: Price[]; exposure: Exposure[];
   netValue: string; strategyValue: string; otherValue: string; debtValue: string;
   warnings: string[];
+  partial?: boolean; // some onchain calls failed, so the totals may be too low
 }
 
 export function valueOf(asset: Asset, units: bigint, prices: Map<Asset, bigint>): bigint {

@@ -30,6 +30,7 @@ export function fakeReader(user: string): MainnetReader {
       return [1n, 50_00000000n, 0n, now - 10n * 86400n, 1n]; // other stocks: stale
     }
     if (a === lc(v2.pool)) return f === "totalSupply" ? 10n ** 18n : f === "getReserves" ? [10_00000000n, 2000_000000n, 0n] : f === "token0" ? aapl.baseMainnet : 0n;
+    if (AERODROME_V2_POOLS.some(p => a === lc(p.pool) || a === lc(p.gauge ?? ""))) return f === "getReserves" ? [0n, 0n, 0n] : f === "token0" ? USDC : 0n; // pools this wallet is not in
     if (f === "stakedValues") return a === lc(gauge.gauge) ? [7n] : [];
     if (f === "nft" && a === lc(gauge.gauge)) return npm3.positionManager;
     if (f === "tokenOfOwnerByIndex") return 9n;

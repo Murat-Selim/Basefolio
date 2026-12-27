@@ -56,9 +56,11 @@ const MAX_NFTS = 200;
 
 export async function readWallet(address: Address, now = Math.floor(Date.now() / 1000)): Promise<WalletSnapshot> {
   const client = reader(), warnings: string[] = [];
+  let partial = false;
   async function batch<T extends unknown[]>(calls: Call[]): Promise<T> {
     try {
       const res = await client.multicall({ contracts: calls, allowFailure: true });
+      if (res.some(r => r.status !== "success")) partial = true;
       return res.map(r => (r.status === "success" ? r.result : undefined)) as T;
     } catch (e) {
       console.error("Base mainnet read failed", (e as Error).message);
@@ -175,7 +177,7 @@ export async function readWallet(address: Address, now = Math.floor(Date.now() /
 
   const stalePrices = prices.filter(p => p.stale).map(p => p.asset);
   if (stalePrices.length) warnings.push(`Prices older than their normal update window: ${stalePrices.join(", ")}.`);
-  return { address, chainId: 8453, block: block.toString(), readAt: new Date(now * 1000).toISOString(), prices, warnings, ...summarize(positions, prices) };
+  return { address, chainId: 8453, block: block.toString(), readAt: new Date(now * 1000).toISOString(), prices, warnings, ...(partial ? { partial } : {}), ...summarize(positions, prices) };
 }
 
 function healthMorpho(stock: StockToken, collateral: bigint, borrowed: bigint, lltvBps: number, prices: Price[]) {

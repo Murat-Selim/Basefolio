@@ -59,6 +59,7 @@ export interface Strategy { id: string; chainId?: string; creator: string; name:
 export interface Purchase { id: string; user: string; strategyId: string; version: number; price: string; txHash?: `0x${string}`; mode: AppMode; createdAt: string }
 export interface State {
   sessions: Session[]; challenges: Challenge[]; targets?: Target[]; agentRuns?: AgentRun[];
+  valueHistory?: { user: string; seen: number; days: import("./history").DayValue[] }[];
   strategies: Strategy[]; purchases: Purchase[];
 }
 export const emptyState = (): State => ({ sessions: [], challenges: [], targets: [], strategies: [], purchases: [] });

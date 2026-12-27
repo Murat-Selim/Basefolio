@@ -178,6 +178,10 @@ Turso tarafında tablo ilk istekte otomatik oluşur (mod başına bir satır). A
 
 `DEPLOYER_PRIVATE_KEY` uygulama sunucusuna konmamalı. `.env.local` git'e girmez; bu değerler hosting panelinde ayrıca tanımlanmalı.
 
+### Günlük cüzdan değeri
+
+My wallet açıldığında o günün net değeri kaydedilir (UTC günü başına bir kayıt, son okuma geçerli, en çok 730 gün). Siteyi açmadan da kayıt için `netlify/functions/daily-values.mjs` her gün 23:30 UTC'de `POST /api/cron/values` çağırır. Açmak için Netlify'da `CRON_SECRET` adıyla uzun, rastgele bir değer tanımla (scope'larına Functions dahil) ve yeniden deploy et. Tanımlı değilse iş hiçbir şey yapmaz; yalnızca ziyaretler kaydedilir. Son 60 günde giriş yapmamış cüzdanlar günlük işte atlanır. Bazı zincir çağrıları başarısız olursa o okuma kaydedilmez.
+
 ## Varlık listesi
 
 Hedefler USDC ile Coinbase'in Base üzerinde ihraç ettiği 10 tokenized stock arasından seçilir: NVDAc, AAPLc, MSFTc, METAc, GOOGLc, AMZNc, TSLAc, MSTRc, SNDKc, SPCXc. Liste [base.org/stocks](https://www.base.org/stocks) sayfasından alındı ve Base mainnet'te sembol/isim/decimals okunarak doğrulandı (`src/lib/assets.ts`). Bu tokenların Base Sepolia sürümü yoktur; Basefolio onlarla işlem yapmaz. Coinbase bu tokenları yalnızca uygun ABD dışı ülkelerde sunar.
