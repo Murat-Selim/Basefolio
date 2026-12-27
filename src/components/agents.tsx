@@ -12,7 +12,7 @@ import { AnimatedNumber, Bar, stagger, tokenClass } from "@/components/motion";
 import { AGENT_INFO, type AgentKind, type AgentReport, type Finding } from "@/lib/agents";
 import { limitsOf, type Policy, type Risk, type Target } from "@/lib/domain";
 import { policyFor } from "@/lib/templates";
-import { DECIMALS } from "@/lib/holdings";
+import { DECIMALS, type WalletSnapshot } from "@/lib/holdings";
 import { HEADER_REQUIRED, HEADER_SIGNATURE, decodeHeader, paymentRequiredSchema, type PaymentRequired } from "@/lib/x402";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +65,22 @@ function ReportView({ run, target, onApply }: { run: AgentRunView; target: Publi
           ))}
         </ul>
       )}
+      {r.stress && (
+        <section className="flex flex-col gap-2" aria-label="If the market falls">
+          <h4 className="eyebrow">If all stocks fall together</h4>
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="w-full text-sm tabular-nums">
+              <thead className="text-left text-xs text-muted-foreground"><tr className="border-b border-border [&>th]:px-3 [&>th]:py-2 [&>th]:font-normal"><th>Fall</th><th className="text-right">You lose</th><th className="text-right">Left</th><th>Loans</th></tr></thead>
+              <tbody>{r.stress.map((x) => (
+                <tr key={x.dropBps} className="border-b border-border last:border-0 [&>td]:px-3 [&>td]:py-2">
+                  <td>−{x.dropBps / 100}%</td><td className="text-right">{usd(BigInt(x.change) < 0n ? -BigInt(x.change) : 0n)}</td><td className="text-right font-medium">{usd(x.netValue)}</td>
+                  <td className={x.liquidated.length ? "text-destructive" : "text-muted-foreground"}>{x.liquidated.length ? `Can be liquidated: ${x.liquidated.join("; ")}` : "No liquidation"}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
+          <p className="text-[11px] text-muted-foreground">An estimate from today&apos;s amounts. Pools lose more than this when prices move, and real falls are rarely even.</p>
+        </section>
+      )}
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="flex flex-col gap-2.5" aria-label="Suggested allocation">
           <h4 className="eyebrow">{r.agent === "risk" ? "Lower-risk allocation" : "Target allocation"}</h4>
@@ -80,16 +96,16 @@ function ReportView({ run, target, onApply }: { run: AgentRunView; target: Publi
           <h4 className="eyebrow">Wallet plan · not executed</h4>
           {r.walletPlan.trades.length ? (
             <ul className="divide-y divide-border rounded-lg border border-border">
-              {r.walletPlan.trades.map((t, i) => (
+              {r.walletPlan.trades.map((t, i) => { const c = r.tradeCosts?.find((x) => x.token === t.token && x.side === t.side)?.costBps; return (
                 <li key={`${t.side}:${t.token}`} className="rise flex items-center justify-between gap-3 px-3 py-2 text-sm" style={stagger(i)}>
                   <span className="flex items-center gap-2">
                     {t.side === "buy" ? <ArrowUpRight className="size-4 text-success" aria-hidden="true" /> : <ArrowDownRight className="size-4 text-destructive" aria-hidden="true" />}
                     {t.side === "buy" ? "Buy" : "Sell"} {t.token}
                     <span className="text-xs text-muted-foreground">≈ {Number(formatUnits(BigInt(t.units), DECIMALS[t.token])).toLocaleString("en-US", { maximumFractionDigits: 6 })}</span>
                   </span>
-                  <span className="metric-value">{usd(t.value)}</span>
+                  <span className="text-right"><span className="metric-value">{usd(t.value)}</span>{c != null && <span className={cn("block text-xs", c > 200 ? "text-warning" : "text-muted-foreground")}>{c <= 0 ? "no cost against NAV" : `costs about ${usd((BigInt(t.value) * BigInt(c)) / 10000n)} (${pct(c)})`}</span>}</span>
                 </li>
-              ))}
+              ); })}
             </ul>
           ) : <p className="text-sm text-muted-foreground">No wallet trade in this plan; see why below.</p>}
           {r.walletPlan.warnings.length > 0 && <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foreground">{r.walletPlan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
@@ -118,8 +134,8 @@ function ReportView({ run, target, onApply }: { run: AgentRunView; target: Publi
 }
 
 export type PublicTarget = Omit<Target, "user">;
-export function AgentsPanel({ info, target, signPayment, onTargetChanged }: {
-  info: AgentsInfo; target: PublicTarget | null;
+export function AgentsPanel({ info, target, snapshot, signPayment, onTargetChanged }: {
+  info: AgentsInfo; target: PublicTarget | null; snapshot: WalletSnapshot | null;
   signPayment: (required: PaymentRequired) => Promise<string>;
   onTargetChanged: (message: string) => Promise<void>;
 }) {
@@ -166,6 +182,8 @@ export function AgentsPanel({ info, target, signPayment, onTargetChanged }: {
     await onTargetChanged("The suggestion is now your target. Nothing was traded.");
   }
 
+  const loans = snapshot?.positions.filter((p) => p.healthFactorBps !== undefined).length ?? 0, empty = !!snapshot && !snapshot.positions.length;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const shown = runs.find((r) => r.id === active) ?? null;
   const price = info.price ? usdc(info.price) : null;
   const req = pending?.required.accepts[0];
@@ -188,6 +206,8 @@ export function AgentsPanel({ info, target, signPayment, onTargetChanged }: {
           </ToggleGroup>}
           <span className="text-xs text-muted-foreground">min {pct(limits.floor)} USDC · max {pct(limits.cap)} per stock</span>
         </div>
+        {snapshot && <p className="text-sm text-muted-foreground">{empty ? "This wallet has no USDC or stocks on Base, so there is nothing to report on yet."
+          : <>They will read <span className="font-medium text-foreground">{usd(snapshot.netValue)}</span> in {plural(snapshot.positions.length, "position")}{loans > 0 && ` and ${plural(loans, "loan")}`}, fresh from Base when you run them.</>}</p>}
         <div className="grid gap-3 md:grid-cols-2">
           {(["strategy", "risk"] as const).map((kind, i) => {
             const Icon = icons[kind];
@@ -202,7 +222,7 @@ export function AgentsPanel({ info, target, signPayment, onTargetChanged }: {
                 </div>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
                   <Badge variant="outline">{price ? `${price} USDC · x402` : "x402"}</Badge>
-                  <Button size="sm" disabled={!info.ready || !!busy || !!pending} onClick={() => quote(kind)}>
+                  <Button size="sm" disabled={!info.ready || empty || !!busy || !!pending} onClick={() => quote(kind)}>
                     {busy === kind ? <LoaderCircle className="animate-spin" data-icon="inline-start" /> : <Icon data-icon="inline-start" />}
                     {busy === kind ? "Working…" : `Run ${kind} agent`}
                   </Button>

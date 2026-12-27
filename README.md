@@ -122,12 +122,12 @@ npm run defi:registry
 
 My wallet'ta cüzdanla giriş yapan kullanıcı için iki ajan vardır:
 
-- **Strategy agent:** kayıtlı hedefe göre al/sat planı çıkarır ve her işlemin bugünkü havuz maliyetini kontrol eder. Hedef yoksa cüzdandaki hisselerden veya çekirdek sepetten bir hedef önerir.
-- **Risk agent:** sağlık oranı, tasfiyeye kalan fiyat düşüşü, kaldıraç, yoğunlaşma, nakit tabanı, aralık dışı havuzlar ve eski fiyatları puanlar (100 en güvenli); daha düşük riskli bir hedef önerir.
+- **Strategy agent:** kayıtlı hedefe göre al/sat planı çıkarır ve her işlemi kendi tutarıyla Aerodrome havuzlarına fiyatlatır (portföyün %0,5'inden küçük işlemler plana girmez). Hedef yoksa cüzdandaki hisselerden veya çekirdek sepetten bir hedef önerir.
+- **Risk agent:** sağlık oranı, tasfiyeye kalan fiyat düşüşü, kaldıraç, yoğunlaşma, nakit tabanı, aralık dışı havuzlar ve eski fiyatları puanlar (100 en güvenli); hisseler %10, %20 ve %30 düşerse kaybı ve tasfiye olabilecek borçları gösterir; daha düşük riskli bir hedef önerir.
 
 Ajanlar yalnızca önerir. Cüzdanda işlem yapılmaz; hedef yalnızca kullanıcı öneriyi onaylarsa değişir. LLM (`AI_ENDPOINT`) yalnızca anlatımı yazar; önerdiği ağırlık validator'dan geçmezse kural tabanlı ağırlık kalır.
 
-**Ödeme (x402 v2, yalnız `APP_MODE=mainnet`):** `POST /api/agents/{strategy|risk}/run` ödemesiz çağrıya `402` ve `PAYMENT-REQUIRED` header'ı döner (exact şeması, Base mainnet `eip155:8453`, USDC, EIP-3009). Tarayıcı cüzdanda bir USDC transfer yetkisi imzalar (gas gerekmez) ve isteği `PAYMENT-SIGNATURE` ile tekrarlar. Sunucu: tutar/alıcı/ödeyen kontrolü → CDP facilitator `verify` → nonce'u ayırır → ajanı çalıştırır → `settle` → raporu `PAYMENT-RESPONSE` ile döner. Ajan hata verirse settle yapılmaz; aynı yetki ikinci kez kullanılamaz.
+**Ödeme (x402 v2, yalnız `APP_MODE=mainnet`):** `POST /api/agents/{strategy|risk}/run` ödemesiz çağrıya `402` ve `PAYMENT-REQUIRED` header'ı döner (exact şeması, Base mainnet `eip155:8453`, USDC, EIP-3009). Tarayıcı cüzdanda bir USDC transfer yetkisi imzalar (gas gerekmez) ve isteği `PAYMENT-SIGNATURE` ile tekrarlar. Sunucu: tutar/alıcı/ödeyen kontrolü → CDP facilitator `verify` → nonce'u ayırır → ajanı çalıştırır → `settle` → raporu `PAYMENT-RESPONSE` ile döner. Ajan hata verirse, cüzdan eksik okunursa veya boşsa settle yapılmaz; aynı yetki ikinci kez kullanılamaz.
 
 Kurulum: Coinbase Developer Platform'da (portal.cdp.coinbase.com) bir API anahtarı oluştur ve sunucuya ekle (Netlify ortam değişkenleri ve `.env.local`):
 
@@ -138,7 +138,7 @@ CDP_API_KEY_SECRET=...
 
 Ücret `AGENT_PRICE_USDC` (varsayılan 0.10), alıcı `AGENT_PAY_TO` (yoksa `PLATFORM_ADDRESS`, o da yoksa deploy edilen platform adresi). CDP facilitator ayda ilk 1.000 settlement'ı ücretsiz yapar, sonrası işlem başı $0.001 (2026-12 itibarıyla CDP belgeleri). Anahtar yoksa panel "not available" gösterir ve ödeme istenmez.
 
-AI adapter'ı ajanlar için `task: "strategy-agent" | "risk-agent"` ve `context` (ağırlıklar, pozisyonlar, hedef, likidite, kural tabanlı bulgular) alır; beklenen yanıt `{"explanation": "...", "summary": "...", "allocation": [...]}` (summary ve allocation isteğe bağlı).
+AI adapter'ı ajanlar için `task: "strategy-agent" | "risk-agent"` ve `context` (ağırlıklar, pozisyonlar, hedef, işlem maliyetleri, düşüş senaryosu, kural tabanlı bulgular) alır; beklenen yanıt `{"explanation": "...", "summary": "...", "allocation": [...]}` (summary ve allocation isteğe bağlı).
 
 ## AI adapter
 
@@ -177,6 +177,10 @@ Turso tarafında tablo ilk istekte otomatik oluşur (mod başına bir satır). A
 4. Yeniden deploy et (`NEXT_PUBLIC_` değerleri build sırasında gömülür).
 
 `DEPLOYER_PRIVATE_KEY` uygulama sunucusuna konmamalı. `.env.local` git'e girmez; bu değerler hosting panelinde ayrıca tanımlanmalı.
+
+### Hisse bazında günlük değişim
+
+Yüzde, Chainlink NAV fiyatını bir önceki borsa kapanışıyla (New York 16:00) karşılaştırır; eski fiyat aynı feed'in zincirdeki geçmiş round'larından okunur (`src/lib/server/closes.ts`, `src/lib/moves.ts`). Cüzdandaki dolar etkisi bugünkü miktara göredir; gün içi alım satım hesaba katılmaz. Feed yaklaşık %0,5'lik hareketlerde güncellendiği için küçük değişimler eksik kalabilir. Geçmiş okunamazsa yüzde gösterilmez.
 
 ### Günlük cüzdan değeri
 

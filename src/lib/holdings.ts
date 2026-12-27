@@ -141,7 +141,7 @@ export function planRebalance(o: { target: Allocation; exposure: Exposure[]; pri
   const blocked = warnings.some(w => /pool or lending|at or below its target|locked positions or debt|older than 4 days|no NAV price/.test(w));
   if (!trades.length) warnings.push(blocked
     ? "No wallet trade can close the gap: the difference sits in pool or lending positions, debt or assets without a fresh price."
-    : "The wallet is already within $1 of the target for every tradable asset.");
+    : `The wallet is already within $${(Number(min) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 0 })} of the target for every tradable asset.`);
   return { basis: "nav", totalValue: total.toString(), trades, rows, usdcBefore: usdcBefore.toString(), usdcAfter: usdcAfter.toString(), warnings };
 }
 

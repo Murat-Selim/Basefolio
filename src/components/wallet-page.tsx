@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, Check, Scale, ShieldAlert, Target as TargetIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -9,9 +10,11 @@ import { AddressForm } from "@/components/address-form";
 import { AgentsPanel, type AgentsInfo, type PublicTarget } from "@/components/agents";
 import { stagger } from "@/components/motion";
 import { ValueHistory } from "@/components/value-history";
-import { WalletHoldings, type WalletState } from "@/components/wallet-holdings";
+import { WalletHoldings, getJson, type WalletState } from "@/components/wallet-holdings";
 import { walletAlerts, type WalletAlert } from "@/lib/alerts";
 import { driftOf, matchOf, planRebalance } from "@/lib/holdings";
+import type { Market } from "@/lib/market";
+import { movesOf } from "@/lib/moves";
 import type { PaymentRequired } from "@/lib/x402";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +33,9 @@ export function WalletPage({ address, own, wallet, target, agents, signPayment, 
   address: string | null; own: boolean; wallet: WalletState; target: PublicTarget | null; agents: AgentsInfo;
   signPayment: (required: PaymentRequired) => Promise<string>; onTargetChanged: (message: string) => Promise<void>; onConnect: () => void;
 }) {
+  // Daily moves are an extra on top of the holdings, so a failed market read only hides them.
+  const [market, setMarket] = useState<Market | null>(null), read = wallet.data?.readAt;
+  useEffect(() => { if (read) getJson<Market>("market").then(setMarket).catch(() => {}); }, [read]);
   if (!address) return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 py-10">
       <div><h1 className="page-title">Which wallet?</h1><p className="mt-3 leading-7 text-muted-foreground">Connect yours, or paste any address on Base to look at it read-only.</p></div>
@@ -68,8 +74,8 @@ export function WalletPage({ address, own, wallet, target, agents, signPayment, 
           <Button asChild variant={target ? "outline" : "default"}><Link href="/target">{target ? "See the plan" : "Set a target"}<ArrowRight data-icon="inline-end" /></Link></Button>
         </CardContent></Card>
       )}
-      <WalletHoldings {...wallet} />
-      {own && <AgentsPanel info={agents} target={target} signPayment={signPayment} onTargetChanged={onTargetChanged} />}
+      <WalletHoldings {...wallet} moves={s && market ? movesOf(s.exposure, market) : null} />
+      {own && <AgentsPanel info={agents} target={target} snapshot={s} signPayment={signPayment} onTargetChanged={onTargetChanged} />}
     </div>
   );
 }

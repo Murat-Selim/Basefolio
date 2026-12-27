@@ -9,11 +9,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AddressForm } from "@/components/address-form";
+import { MovePct, sessionDay } from "@/components/move";
 import { stagger, tokenClass, tokenVar } from "@/components/motion";
 import { getJson, usd } from "@/components/wallet-holdings";
 import { STOCKS, tokenName, type StockAsset } from "@/lib/assets";
 import type { WalletSnapshot } from "@/lib/holdings";
 import { venuesOf, type Market, type MarketStock } from "@/lib/market";
+import { moveBps } from "@/lib/moves";
 import { TEMPLATES } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
@@ -39,18 +41,20 @@ function SectionHead({ title, children, action }: { title: string; children?: Re
 }
 
 function StockCard({ stock, data, index, onOpen }: { stock: StockAsset; data?: MarketStock; index: number; onOpen: () => void }) {
+  const move = data ? moveBps(data.usd8, data.previousUsd8) : null;
   return (
     <button type="button" onClick={onOpen} className="stock-card rise lift flex flex-col gap-4 rounded-xl border border-border bg-card p-4" style={{ ...stagger(index), ["--tone" as string]: tokenVar(stock.token) }}>
       <span className="flex items-center gap-3">
         <TokenTile token={stock.token} />
         <span className="min-w-0"><span className="block truncate font-semibold">{stock.name}</span><span className="block text-xs text-muted-foreground">{stock.token}</span></span>
       </span>
-      {data ? <span className="metric-value text-xl">{data.usd8 ? price(data.usd8) : "—"}</span> : <Skeleton className="h-7 w-24" />}
+      {data ? <span className="flex flex-col gap-x-2 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between"><span className="metric-value text-xl">{data.usd8 ? price(data.usd8) : "—"}</span>{move !== null && <MovePct bps={move} className="text-xs" />}</span> : <Skeleton className="h-7 w-24" />}
     </button>
   );
 }
 
-function StockDialog({ stock, data, held, onClose }: { stock: StockAsset | null; data?: MarketStock; held?: string; onClose: () => void }) {
+function StockDialog({ stock, data, day, held, onClose }: { stock: StockAsset | null; data?: MarketStock; day?: string | null; held?: string; onClose: () => void }) {
+  const move = data ? moveBps(data.usd8, data.previousUsd8) : null;
   const v = stock ? venuesOf(stock.token) : null, inTemplates = stock ? TEMPLATES.filter((t) => t.allocation.some((a) => a.token === stock.token)) : [];
   return (
     <Dialog open={!!stock} onOpenChange={(open) => !open && onClose()}>
@@ -62,11 +66,12 @@ function StockDialog({ stock, data, held, onClose }: { stock: StockAsset | null;
             </DialogHeader>
             <dl className="divide-y divide-border rounded-lg border border-border text-sm [&>div]:flex [&>div]:justify-between [&>div]:gap-4 [&>div]:px-3 [&>div]:py-2.5 [&_dd]:text-right [&_dt]:text-muted-foreground">
               <div><dt>NAV price</dt><dd>{data?.usd8 ? price(data.usd8) : "not available"}{data?.updatedAt && <span className="block text-xs text-muted-foreground">updated {new Date(data.updatedAt * 1000).toLocaleString()}</span>}</dd></div>
+              {move !== null && day && <div><dt>Change on {sessionDay(day)}</dt><dd><MovePct bps={move} /><span className="block text-xs text-muted-foreground">from {price(data!.previousUsd8!)} at the previous close</span></dd></div>}
               <div><dt>Cost to buy $1,000</dt><dd>{cost(data?.buyCostBps ?? null)}</dd></div>
               <div><dt>Cost to sell $1,000</dt><dd>{cost(data?.sellCostBps ?? null)}</dd></div>
               {held && <div><dt>You hold</dt><dd>{usd(held)}</dd></div>}
             </dl>
-            <p className="text-xs leading-5 text-muted-foreground">Cost is the gap to the NAV price in the best Aerodrome USDC pool, fees included. Smaller trades usually cost less; other venues may differ.</p>
+            <p className="text-xs leading-5 text-muted-foreground">Cost is the gap to the NAV price in the best Aerodrome USDC pool, fees included. Smaller trades usually cost less; other venues may differ. The price feed updates after moves of about 0.5%, so small daily changes can be missing.</p>
             <div className="flex flex-col gap-2 text-sm">
               <h3 className="font-medium">Where it can be used</h3>
               {v.pools.map((p) => (
@@ -122,7 +127,7 @@ export function Discover({ wallet, signedIn, onConnect }: { wallet: WalletSnapsh
           </ToggleGroup>} />
         {failed && <Alert variant="destructive" className="mb-4"><AlertTriangle /><AlertTitle>Prices could not be loaded</AlertTitle><AlertDescription>{failed} <Button size="sm" variant="outline" onClick={load}>Try again</Button></AlertDescription></Alert>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          {shown.map((s, i) => <StockCard key={s.token} stock={s} index={i} data={of(s.token) ?? (failed ? { token: s.token, usd8: null, updatedAt: null, stale: false, buyCostBps: null, sellCostBps: null, liquidity: "unknown" } : undefined)} onOpen={() => setOpen(s)} />)}
+          {shown.map((s, i) => <StockCard key={s.token} stock={s} index={i} data={of(s.token) ?? (failed ? { token: s.token, usd8: null, previousUsd8: null, updatedAt: null, stale: false, buyCostBps: null, sellCostBps: null, liquidity: "unknown" } : undefined)} onOpen={() => setOpen(s)} />)}
         </div>
         {filter === "easy" && !shown.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{market ? "No stock is easy to trade at this size right now." : failed ? "Trade costs are not available." : "Measuring trade costs…"}</p>}
       </section>
@@ -161,7 +166,7 @@ export function Discover({ wallet, signedIn, onConnect }: { wallet: WalletSnapsh
         </div>
         <p className="mt-6 text-xs leading-5 text-muted-foreground">These tokens are offered only in eligible countries outside the US. Prices, targets and reports are information, not investment advice.</p>
       </section>
-      <StockDialog stock={open} data={open ? of(open.token) : undefined} held={open ? exposure(open.token) : undefined} onClose={() => setOpen(null)} />
+      <StockDialog stock={open} data={open ? of(open.token) : undefined} day={market?.day} held={open ? exposure(open.token) : undefined} onClose={() => setOpen(null)} />
     </div>
   );
 }

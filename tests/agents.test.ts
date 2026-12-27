@@ -6,7 +6,7 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { verifyTypedData, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { derisk, riskAgent, strategyAgent } from "../src/lib/agents";
+import { derisk, riskAgent, strategyAgent, stressTest } from "../src/lib/agents";
 import { validateAllocation, type Policy } from "../src/lib/domain";
 import type { WalletSnapshot } from "../src/lib/holdings";
 import {
@@ -60,12 +60,14 @@ test("payment checks: exact amount, our recipient, the signed-in payer, a short 
 test("strategy agent: plans toward the saved target, prices thin pools, and suggests one when there is none", () => {
   const s = snap({ exposure: [{ asset: "USDC", units: "1000000000", movableUnits: "1000000000", value: "1000000000", movableValue: "1000000000" }], prices: [price("USDC", 1), price("NVDAc", 100), price("AAPLc", 200)], strategyValue: "1000000000", netValue: "1000000000" });
   const target = { name: "Mine", allocation: [{ token: "USDC" as const, bps: 4000 }, { token: "NVDAc" as const, bps: 4000 }, { token: "AAPLc" as const, bps: 2000 }] };
-  const r = strategyAgent({ snapshot: s, policy: balanced, target, market: [{ token: "NVDAc", liquidity: "thin", buyCostBps: 2271, sellCostBps: 9219 }, { token: "AAPLc", liquidity: "good", buyCostBps: 90, sellCostBps: 50 }] });
+  const r = strategyAgent({ snapshot: s, policy: balanced, target, tradeCosts: [{ token: "NVDAc", side: "buy", value: "400000000", costBps: 2271 }, { token: "AAPLc", side: "buy", value: "200000000", costBps: 90 }] });
   assert.deepEqual(r.allocation, target.allocation, "the user's own target is not changed");
   assert.deepEqual(r.walletPlan.trades.map(t => [t.side, t.token]), [["buy", "NVDAc"], ["buy", "AAPLc"]]);
-  assert.match(r.findings[0].title, /Buying NVDAc is expensive/); assert.equal(r.findings[0].severity, "high");
+  assert.match(r.findings[0].title, /Buying NVDAc is expensive/); assert.match(r.findings[0].detail, /\$400\.00 .* \$90\.84 \(22\.7%\)/); assert.match(r.summary, /cost about \$92\.64/); assert.equal(r.findings[0].severity, "high");
   assert.ok(!r.findings.some(f => /AAPLc is expensive/.test(f.title)));
   assert.match(r.explanation, /your target "Mine"/);
+  const near = strategyAgent({ snapshot: s, policy: balanced, target: { name: "Cash", allocation: [{ token: "USDC", bps: 9960 }, { token: "NVDAc", bps: 40 }] } });
+  assert.equal(near.walletPlan.trades.length, 0, "a $4 trade in a $1,000 wallet is not worth paying for");
   const empty = strategyAgent({ snapshot: s, policy: balanced });
   assert.match(empty.explanation, /core basket/);
   assert.deepEqual(validateAllocation(empty.allocation, balanced), []);
@@ -98,6 +100,23 @@ test("risk agent: health factor, leverage, concentration, negative cash and out-
   assert.deepEqual(validateAllocation(r.allocation, balanced), []);
   assert.equal(r.allocation.find(a => a.token === "USDC")!.bps, 6500, "one more step of cash than the 30% floor (+10) after a 35% cap");
   assert.deepEqual(validateAllocation(derisk(r.allocation, balanced), balanced), []);
+});
+
+test("stress test: loss from net stock exposure, and which loans a fall would liquidate", () => {
+  const s = snap({
+    netValue: "150000000", exposure: [{ asset: "USDC", units: "-50000000", movableUnits: "0", value: "-50000000", movableValue: "0" }, { asset: "NVDAc", units: "200000000", movableUnits: "0", value: "200000000", movableValue: "0" }],
+    prices: [price("USDC", 1), price("NVDAc", 100)],
+    positions: [
+      { protocol: "morpho", kind: "collateral", label: "Loan", assets: [{ asset: "NVDAc", units: "100000000" }], debt: [{ asset: "USDC", units: "50000000" }], value: "0", healthFactorBps: 12500 },
+      { protocol: "aave", kind: "collateral", label: "Mostly cash", assets: [{ asset: "USDC", units: "300000000" }, { asset: "NVDAc", units: "100000000" }], debt: [{ asset: "USDC", units: "10000000" }], value: "0", healthFactorBps: 11000 },
+    ],
+  });
+  assert.match(riskAgent({ snapshot: s, policy: balanced }).findings.map(f => f.detail).join(), /Repaying about \$8\.33 would bring it to 1\.50/);
+  assert.deepEqual(stressTest(s), [
+    { dropBps: 1000, netValue: "130000000", change: "-20000000", liquidated: [] },
+    { dropBps: 2000, netValue: "110000000", change: "-40000000", liquidated: ["Loan"] },
+    { dropBps: 3000, netValue: "90000000", change: "-60000000", liquidated: ["Loan"] },
+  ], "cash collateral softens the fall for the second loan");
 });
 
 test("API: x402 run flow settles only after the report, rejects reuse, and applies a suggestion with approval", async () => {
@@ -155,8 +174,20 @@ test("API: x402 run flow settles only after the report, rejects reuse, and appli
     const broken = await call("agents/strategy/run", { policy: balanced }, cookie, { [HEADER_SIGNATURE]: encodeHeader(await sign(wallet, required, 6)) });
     assert.ok(broken.status >= 500); assert.deepEqual(calls, ["verify"], "the agent failed, so nothing was settled");
 
+    // Missing data or an empty wallet must never be charged for.
+    const whole = fakeReader(wallet.address), bad = { status: "failure" as const, error: new Error("rpc") };
+    for (const [n, change, message] of [[7, (r: unknown[]) => [bad, ...r.slice(1)], /part of your wallet/], [8, null, /holds no USDC/]] as const) {
+      const zero = (f: string) => (f === "stakedValues" ? [] : ["latestRoundData", "position", "market", "getReserves", "getUserAccountData"].includes(f) ? [0n, 1n, 0n, 1n, 0n, 0n, 0n].map(v => (f === "latestRoundData" ? v : 0n)) : 0n);
+      const who = change ? whole : { ...whole, multicall: async (o: Parameters<MainnetReader["multicall"]>[0]) => o.contracts.map(c => ({ status: "success" as const, result: zero(c.functionName) as unknown })) };
+      let first = true;
+      g.basefolioMainnetReader = { ...who, multicall: async o => { const r = await who.multicall(o); if (!change || !first) return r; first = false; return change(r) as typeof r; } };
+      calls.length = 0;
+      const res = await call("agents/risk/run", { policy: balanced }, cookie, { [HEADER_SIGNATURE]: encodeHeader(await sign(wallet, required, n)) });
+      assert.equal(res.status, 502); assert.match((await res.json()).error, message); assert.deepEqual(calls, ["verify"], "nothing settled");
+    }
+
     const runs = (await (await call("agents/runs", undefined, cookie)).json()).runs;
-    assert.deepEqual(runs.map((r: { status: string }) => r.status), ["failed", "failed", "paid"]);
+    assert.deepEqual(runs.map((r: { status: string }) => r.status), ["failed", "failed", "failed", "failed", "paid"]);
     assert.ok(runs.every((r: Record<string, unknown>) => !("nonce" in r)), "nonces stay on the server");
 
     const apply = (approved: boolean) => call("target/apply", { runId: run.id, approved }, cookie);

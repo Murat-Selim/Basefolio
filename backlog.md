@@ -6,7 +6,9 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 - [x] PIVOT-01: Marketplace, paper portföy, dilim ve Creator Dashboard'u kaldır; Discover, My wallet, My target ekranlarını kur; ajanları hedefe bağla.
 - [x] TRACK-01 (2026-12-27): Günlük cüzdan değeri, grafik ve günlük değişim.
 - [ ] TRACK-02: Netlify'da `CRON_SECRET` tanımla ve ilk otomatik kaydı kontrol et (kullanıcı).
-- [ ] TRACK-03: Hisse bazında günlük değişim; sonra maliyet bazlı kâr/zarar, bildirim, çoklu cüzdan.
+- [x] TRACK-03 (2026-12-27): Hisse bazında günlük yüzde ve cüzdana dolar etkisi.
+- [x] AGENT-04 (2026-12-27): Ajanlar gerçek işlem tutarıyla fiyatlar, düşüş senaryosu gösterir; eksik veya boş okumada ücret alınmaz.
+- [ ] TRACK-04: Maliyet bazlı kâr/zarar, bildirim, çoklu cüzdan.
 - [ ] PIVOT-02: Mainnet'teki 1 numaralı strateji kontrattan hâlâ satın alınabilir. Sahibi cüzdanıyla `retireVersion(1, 1)` çağırmalı veya admin marketplace'i `pause` etmeli.
 - [ ] PIVOT-03: Kullanıcı talebini ölç: tokenized hisse tutan cüzdan sayısı ve 5-10 kullanıcı görüşmesi.
 - Geçersiz kalanlar: ACCESS-01, UI-04, AI-01, PRICE-01 (paper kısmı), E2E-01, REP-01, AGENT-03, V2-01. AGENT-02, WALLET-02, UPG-02, DEFI-REG-01 ve MAINNET-01'in hosting adımları açık.

@@ -203,3 +203,12 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 
 ## 2026-12-27 — UPG-01 Next.js 16.4.6
 - Yalnızca `next` yükseltildi. `next build` ilk denemede uyarısız geçti; 31 uygulama testi ve 1 kontrat testi geçti; tarayıcıda üç sayfa açıldı.
+
+## 2026-12-27 — TRACK-03 hisse bazında günlük değişim
+- Discover kartlarında yüzde; hisse penceresinde önceki kapanış; My wallet'ta hisse başına ve toplam dolar etkisi.
+- Doğrulama: 34 uygulama testi, tsc, next build; gerçek Base verisiyle 1280 ve 375 px tarayıcı kontrolü.
+
+## 2026-12-27 — AGENT-04 ajan kontrolü
+- Ajanlar cüzdanı her çalıştırmada zincirden okuyor (üç gerçek Base cüzdanıyla denendi, ikisi borçlu). Eksik okumada ücret alınabilmesi düzeltildi; boş cüzdan reddedilir.
+- $1.000 yerine gerçek tutarla fiyat: META $5.780 alımda %39,5 maliyet çıktı.
+- Denenmedi: gerçek x402 ödemesi ve mainnet modunda uçtan uca çalıştırma (CDP anahtarı yok).

@@ -9,8 +9,10 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/componen
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AnimatedNumber, Bar, Donut, stagger, tokenClass } from "@/components/motion";
+import { MovePct, sessionDay } from "@/components/move";
 import { cn } from "@/lib/utils";
 import { tokenName } from "@/lib/assets";
+import type { Moves } from "@/lib/moves";
 import type { DayValue } from "@/lib/history";
 import { DECIMALS, type Asset, type Position, type RebalancePlan, type WalletSnapshot } from "@/lib/holdings";
 
@@ -100,7 +102,9 @@ export function useWallet(address: string | null, own: boolean): WalletState {
   return { data, error, loading, load };
 }
 
-export function WalletHoldings({ data, error, loading, load }: WalletState) {
+const signedUsd = (v: string) => { const n = BigInt(v); return n > 0n ? `+${usd(n)}` : n < 0n ? `−${usd(-n)}` : usd(n); };
+
+export function WalletHoldings({ data, error, loading, load, moves }: WalletState & { moves?: Moves | null }) {
   const [active, setActive] = useState<string | null>(null);
   const groups = data ? (["wallet", "aerodrome", "morpho", "aave"] as const).map((k) => ({ k, items: data.positions.filter((p) => p.protocol === k) })).filter((g) => g.items.length) : [];
   const gross = data ? data.exposure.reduce((s, e) => s + Math.max(0, toNum(e.value)), 0) : 0;
@@ -158,9 +162,15 @@ export function WalletHoldings({ data, error, loading, load }: WalletState) {
                     </div>
                   ))}
                 </div>
+                {moves && (
+                  <div className="px-2">
+                    <p className="text-sm">Stock prices moved this wallet by <span className={cn("metric-value", BigInt(moves.total) > 0n ? "text-success" : BigInt(moves.total) < 0n && "text-destructive")}>{signedUsd(moves.total)}</span> on {sessionDay(moves.day)}.</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">Based on what it holds now, against the previous market close.{moves.missing.length > 0 && ` Not counted: ${moves.missing.join(", ")}.`}</p>
+                  </div>
+                )}
                 <ul className="flex flex-col gap-2.5" aria-label="Exposure by asset">
                   {data.exposure.map((e, i) => {
-                    const total = share(e.value), free = share(e.movableValue);
+                    const total = share(e.value), free = share(e.movableValue), move = moves?.stocks.find((m) => m.token === e.asset);
                     return (
                       <li key={e.asset}>
                         <button
@@ -182,6 +192,7 @@ export function WalletHoldings({ data, error, loading, load }: WalletState) {
                               <span className="metric-value">{usd(e.value)}</span>
                             </span>
                           </span>
+                          {move && <span className="flex justify-end gap-2 text-xs"><MovePct bps={move.bps} /><span className="text-muted-foreground tabular-nums">{signedUsd(move.value)}</span></span>}
                           <Bar asset={e.asset} free={free} locked={Math.max(0, total - free)} index={i} />
                           {BigInt(e.value) < 0n && <span className="text-[11px] text-muted-foreground">Borrowed USDC is larger than the USDC you hold; the bar shows what is in your wallet.</span>}
                         </button>

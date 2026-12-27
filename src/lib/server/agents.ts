@@ -3,8 +3,8 @@ import { createFacilitatorConfig } from "@coinbase/x402";
 import { z } from "zod";
 import { TOKENS, allocationSchema, parseUsdc, validateAllocation } from "../domain";
 import { ConfigError } from "../errors";
-import { AGENT_INFO, currentWeights, runAgent, type AgentContext, type AgentKind, type AgentReport } from "../agents";
-import { planRebalance } from "../holdings";
+import { AGENT_INFO, agentPlan, currentWeights, runAgent, type AgentContext, type AgentKind, type AgentReport } from "../agents";
+import { quoteTrades } from "./market";
 import {
   BASE_MAINNET_CAIP2, USDC_BASE, USDC_BASE_DOMAIN, X402_VERSION,
   type PaymentPayload, type PaymentRequired, type PaymentRequirements, type SettleResponse,
@@ -95,7 +95,7 @@ export async function withProvider(kind: AgentKind, ctx: AgentContext, report: A
           netValueUsdc: ctx.snapshot.strategyValue, debtUsdc: ctx.snapshot.debtValue,
           positions: ctx.snapshot.positions.map(p => ({ protocol: p.protocol, kind: p.kind, label: p.label, valueUsdc: p.value, healthFactorBps: p.healthFactorBps, inRange: p.inRange })),
           target: ctx.target,
-          liquidity: ctx.market,
+          tradeCosts: report.tradeCosts, stress: report.stress,
           rules: { summary: report.summary, findings: report.findings, allocation: report.allocation },
         },
       }),
@@ -107,7 +107,7 @@ export async function withProvider(kind: AgentKind, ctx: AgentContext, report: A
     if (out.allocation && !(ctx.target && kind === "strategy")) {
       const errors = validateAllocation(out.allocation, ctx.policy);
       if (errors.length) next.notes = [...next.notes, `The AI allocation was rejected by the Policy Validator (${errors.join(" ")}); the rules-based allocation is shown.`];
-      else { next.allocation = out.allocation; next.walletPlan = planRebalance({ target: out.allocation, exposure: ctx.snapshot.exposure, prices: ctx.snapshot.prices }); }
+      else { next.allocation = out.allocation; next.walletPlan = agentPlan(ctx.snapshot, out.allocation); next.tradeCosts = undefined; next.findings = next.findings.filter(f => !f.trade); /* those costs were for other trades */ }
     }
     return next;
   } catch {
@@ -116,5 +116,14 @@ export async function withProvider(kind: AgentKind, ctx: AgentContext, report: A
 }
 
 export async function buildReport(kind: AgentKind, ctx: AgentContext): Promise<AgentReport> {
-  return withProvider(kind, ctx, runAgent(kind, ctx));
+  // Checked before settlement, so nobody pays for a report built on missing data.
+  if (ctx.snapshot.partial) throw new Error("part of your wallet could not be read from Base; try again in a minute");
+  if (!ctx.snapshot.positions.length) throw new Error("this wallet holds no USDC, stocks or stock positions on Base");
+  let full = ctx;
+  if (kind === "strategy") {
+    // Quotes only add findings, so a failed quote must not fail a paid run.
+    const trades = runAgent(kind, ctx).walletPlan.trades;
+    full = { ...ctx, tradeCosts: await quoteTrades(trades, ctx.snapshot.prices).catch(() => undefined) };
+  }
+  return withProvider(kind, full, runAgent(kind, full));
 }

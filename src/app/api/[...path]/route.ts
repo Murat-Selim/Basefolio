@@ -81,9 +81,7 @@ async function agentRoute(req:NextRequest,body:Record<string,unknown>,kind:Agent
   });
   let report;
   try {
-    // Liquidity only adds findings, so a failed market read must not fail a paid run.
-    const [snapshot,liquidity]=await Promise.all([readWallet(user),kind==="strategy"?market().then(m=>m.stocks,()=>undefined):undefined]);
-    report=await buildReport(kind,{snapshot,policy,target:target && {name:target.name,allocation:target.allocation},market:liquidity});
+    report=await buildReport(kind,{snapshot:await readWallet(user),policy,target:target && {name:target.name,allocation:target.allocation}});
   }
   catch(e) { await setRun(runId,r=>{r.status="failed"; r.failure="The agent could not finish; no payment was settled.";}); if(e instanceof ConfigError) throw e; throw new ApiError(`The agent could not finish (${e instanceof Error?e.message:"error"}). Nothing was charged.`,502); }
   let settled;

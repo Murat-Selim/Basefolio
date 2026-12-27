@@ -3,9 +3,10 @@ import type { StockToken } from "./assets";
 
 // Public market facts for the ten stocks. Costs are what a $1,000 trade loses against the NAV price in the
 // best Aerodrome USDC pool (fee + price impact + gap to NAV); negative means better than NAV.
+// day: the New York trading day the newest price belongs to; previousUsd8: the price at the close before it.
 export type LiquidityLevel = "good" | "limited" | "thin" | "unknown";
-export interface MarketStock { token: StockToken; usd8: string | null; updatedAt: number | null; stale: boolean; buyCostBps: number | null; sellCostBps: number | null; liquidity: LiquidityLevel }
-export interface Market { block: string; readAt: string; stocks: MarketStock[] }
+export interface MarketStock { token: StockToken; usd8: string | null; previousUsd8: string | null; updatedAt: number | null; stale: boolean; buyCostBps: number | null; sellCostBps: number | null; liquidity: LiquidityLevel }
+export interface Market { block: string; readAt: string; day: string | null; stocks: MarketStock[] }
 
 // Judged by the worse direction: a stock that is easy to buy but not to sell is not liquid.
 export function liquidityLevel(buy: number | null, sell: number | null): LiquidityLevel {
