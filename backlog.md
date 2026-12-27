@@ -9,7 +9,7 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 - [ ] TRACK-03: Hisse bazında günlük değişim; sonra maliyet bazlı kâr/zarar, bildirim, çoklu cüzdan.
 - [ ] PIVOT-02: Mainnet'teki 1 numaralı strateji kontrattan hâlâ satın alınabilir. Sahibi cüzdanıyla `retireVersion(1, 1)` çağırmalı veya admin marketplace'i `pause` etmeli.
 - [ ] PIVOT-03: Kullanıcı talebini ölç: tokenized hisse tutan cüzdan sayısı ve 5-10 kullanıcı görüşmesi.
-- Geçersiz kalanlar: ACCESS-01, UI-04, AI-01, PRICE-01 (paper kısmı), E2E-01, REP-01, AGENT-03, V2-01. AGENT-02, WALLET-02, UPG-01, DEFI-REG-01 ve MAINNET-01'in hosting adımları açık.
+- Geçersiz kalanlar: ACCESS-01, UI-04, AI-01, PRICE-01 (paper kısmı), E2E-01, REP-01, AGENT-03, V2-01. AGENT-02, WALLET-02, UPG-02, DEFI-REG-01 ve MAINNET-01'in hosting adımları açık.
 
 ## P0 — Hazırlık
 - [x] PREP-01: MVP belgesini incele; ortak yönergeleri ve takip dosyalarını oluştur.
@@ -61,7 +61,8 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 - [x] CFG-01: Yazılamayan depolama ve eksik kontrat adresleri genel 500 yerine açık 503 yapılandırma hatası döner.
 - [x] HOST-01: Serverless barındırma için Turso (libSQL) depolaması; `TURSO_DATABASE_URL` yoksa yerel SQLite dosyası. Kullanıcı Turso'yu seçti (2026-12-06). Gerçek Turso + Netlify kurulumu kullanıcının hesap/token adımını bekliyor.
 - [ ] MAINNET-01: Base mainnet geçişi. Kod hazırlığı tamam; kontratlar 2026-12-12'de Base mainnet'e deploy edildi ve `contracts:check` geçti (adresler const.md). Kalan: hosting'de `APP_MODE=mainnet` + mainnet adresleri + `REGISTRY_DEPLOY_BLOCK` + yeniden build, iki cüzdanla küçük tutarlı gerçek satın alma ve `e2e:verify`, admin rolünün Safe'e devri, kontrat incelemesi, uyum kararı.
-- [ ] UPG-01: `next build`, Next.js 16.4.3 için bilinen güvenlik açığı uyarısı veriyor; sürüm yükseltmesini değerlendir.
+- [x] UPG-01 (2026-12-27): Next.js 16.4.3 → 16.4.6; güvenlik uyarısı kapandı.
+- [ ] UPG-02: `npm audit` 45 kayıt daha gösteriyor (zod, viem/wagmi 2 cüzdan bağlayıcıları, hardhat araçları). wagmi 3 geçişi büyük sürüm değişikliği; ayrı ele al.
 - Kanıt ve sınırlar: `reports/2026-10-31-initial-build.md`.
 
 ## MVP sonrası

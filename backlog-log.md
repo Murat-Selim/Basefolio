@@ -200,3 +200,6 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - My wallet'ta "Value over time": 7 gün, 30 gün, tümü; son kayda göre değişim; tablo görünümü. Acil uyarı varsa grafik onun altına iner.
 - `POST /api/cron/values` (`CRON_SECRET`) ve Netlify zamanlanmış fonksiyonu eklendi. Eksik okuma geçmişe yazılmaz.
 - Doğrulama: 31 test, tsc, next build; tarayıcıda örnek geçmişle 1280 ve 375 px. Netlify'daki zamanlanmış çalışma denenmedi.
+
+## 2026-12-27 — UPG-01 Next.js 16.4.6
+- Yalnızca `next` yükseltildi. `next build` ilk denemede uyarısız geçti; 31 uygulama testi ve 1 kontrat testi geçti; tarayıcıda üç sayfa açıldı.
