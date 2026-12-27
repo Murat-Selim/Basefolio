@@ -212,3 +212,7 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 - Ajanlar cüzdanı her çalıştırmada zincirden okuyor (üç gerçek Base cüzdanıyla denendi, ikisi borçlu). Eksik okumada ücret alınabilmesi düzeltildi; boş cüzdan reddedilir.
 - $1.000 yerine gerçek tutarla fiyat: META $5.780 alımda %39,5 maliyet çıktı.
 - Denenmedi: gerçek x402 ödemesi ve mainnet modunda uçtan uca çalıştırma (CDP anahtarı yok).
+
+## 2026-12-27 — DISC-02 sade hisse kartları
+- Kullanıcı kararı: All / Easy to trade / Collateral filtreleri ve havuz listesi yok; karttan swap sitesine gidilir.
+- Uniswap seçildi: bağlantıdaki hisseyi seçili açıyor. Aerodrome Aero'ya taşındı, yeni uygulaması token'ı bağlantıdan almadı. Gerçek swap denenmedi.

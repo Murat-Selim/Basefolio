@@ -8,6 +8,7 @@ Durumlar: `[ ]` açık, `[x]` tamamlandı. İlk yerel build ve demo doğrulandı
 - [ ] TRACK-02: Netlify'da `CRON_SECRET` tanımla ve ilk otomatik kaydı kontrol et (kullanıcı).
 - [x] TRACK-03 (2026-12-27): Hisse bazında günlük yüzde ve cüzdana dolar etkisi.
 - [x] AGENT-04 (2026-12-27): Ajanlar gerçek işlem tutarıyla fiyatlar, düşüş senaryosu gösterir; eksik veya boş okumada ücret alınmaz.
+- [x] DISC-02 (2026-12-27): Discover filtreleri ve hisse penceresindeki havuz listesi kalktı; Uniswap swap bağlantısı geldi.
 - [ ] TRACK-04: Maliyet bazlı kâr/zarar, bildirim, çoklu cüzdan.
 - [ ] PIVOT-02: Mainnet'teki 1 numaralı strateji kontrattan hâlâ satın alınabilir. Sahibi cüzdanıyla `retireVersion(1, 1)` çağırmalı veya admin marketplace'i `pause` etmeli.
 - [ ] PIVOT-03: Kullanıcı talebini ölç: tokenized hisse tutan cüzdan sayısı ve 5-10 kullanıcı görüşmesi.

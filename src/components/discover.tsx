@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AddressForm } from "@/components/address-form";
 import { MovePct, sessionDay } from "@/components/move";
 import { stagger, tokenClass, tokenVar } from "@/components/motion";
@@ -16,13 +15,15 @@ import { STOCKS, tokenName, type StockAsset } from "@/lib/assets";
 import type { WalletSnapshot } from "@/lib/holdings";
 import { venuesOf, type Market, type MarketStock } from "@/lib/market";
 import { moveBps } from "@/lib/moves";
+import { NETWORKS } from "@/lib/network";
 import { TEMPLATES } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
 const riskBadge = { Conservative: "conservative", Balanced: "balanced", Growth: "growth" } as const;
 const riskLabel = { Conservative: "Cautious", Balanced: "Balanced", Growth: "Growth" } as const;
 const price = (usd8: string) => (Number(usd8) / 1e8).toLocaleString("en-US", { style: "currency", currency: "USD" });
-const cost = (bps: number | null) => (bps === null ? "not available" : bps <= 0 ? "no cost against NAV" : `about ${(bps / 100).toFixed(1)}% ($${(bps / 10).toFixed(0)})`);
+// Opens Uniswap on Base with USDC -> stock filled in (checked 2026-12-27; Aero's new app ignores token links).
+const swapUrl = (s: StockAsset) => `https://app.uniswap.org/swap?chain=base&inputCurrency=${NETWORKS.mainnet.usdc}&outputCurrency=${s.baseMainnet}`;
 const ticker = (t: string) => t.replace(/c$/, "");
 
 export function TokenTile({ token }: { token: string }) {
@@ -55,11 +56,11 @@ function StockCard({ stock, data, index, onOpen }: { stock: StockAsset; data?: M
 
 function StockDialog({ stock, data, day, held, onClose }: { stock: StockAsset | null; data?: MarketStock; day?: string | null; held?: string; onClose: () => void }) {
   const move = data ? moveBps(data.usd8, data.previousUsd8) : null;
-  const v = stock ? venuesOf(stock.token) : null, inTemplates = stock ? TEMPLATES.filter((t) => t.allocation.some((a) => a.token === stock.token)) : [];
+  const buyCost = data?.buyCostBps ?? null, inTemplates = stock ? TEMPLATES.filter((t) => t.allocation.some((a) => a.token === stock.token)) : [];
   return (
     <Dialog open={!!stock} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        {stock && v && (
+        {stock && (
           <>
             <DialogHeader>
               <div className="flex items-center gap-3"><TokenTile token={stock.token} /><div className="flex flex-col gap-1.5"><DialogTitle className="text-lg">{stock.name}</DialogTitle><DialogDescription>{stock.token} · tokenized stock on Base</DialogDescription></div></div>
@@ -67,22 +68,10 @@ function StockDialog({ stock, data, day, held, onClose }: { stock: StockAsset | 
             <dl className="divide-y divide-border rounded-lg border border-border text-sm [&>div]:flex [&>div]:justify-between [&>div]:gap-4 [&>div]:px-3 [&>div]:py-2.5 [&_dd]:text-right [&_dt]:text-muted-foreground">
               <div><dt>NAV price</dt><dd>{data?.usd8 ? price(data.usd8) : "not available"}{data?.updatedAt && <span className="block text-xs text-muted-foreground">updated {new Date(data.updatedAt * 1000).toLocaleString()}</span>}</dd></div>
               {move !== null && day && <div><dt>Change on {sessionDay(day)}</dt><dd><MovePct bps={move} /><span className="block text-xs text-muted-foreground">from {price(data!.previousUsd8!)} at the previous close</span></dd></div>}
-              <div><dt>Cost to buy $1,000</dt><dd>{cost(data?.buyCostBps ?? null)}</dd></div>
-              <div><dt>Cost to sell $1,000</dt><dd>{cost(data?.sellCostBps ?? null)}</dd></div>
               {held && <div><dt>You hold</dt><dd>{usd(held)}</dd></div>}
             </dl>
-            <p className="text-xs leading-5 text-muted-foreground">Cost is the gap to the NAV price in the best Aerodrome USDC pool, fees included. Smaller trades usually cost less; other venues may differ. The price feed updates after moves of about 0.5%, so small daily changes can be missing.</p>
-            <div className="flex flex-col gap-2 text-sm">
-              <h3 className="font-medium">Where it can be used</h3>
-              {v.pools.map((p) => (
-                <a key={p.pool} className="inline-flex w-fit items-center gap-1.5 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={`https://basescan.org/address/${p.pool}`} target="_blank" rel="noreferrer">
-                  Aerodrome {ticker(stock.token)}/{p.quote} pool <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
-              ))}
-              {v.morpho > 0 && <p className="text-muted-foreground">Collateral in {v.morpho} Morpho market{v.morpho === 1 ? "" : "s"}</p>}
-              {v.aave && <p className="text-muted-foreground">Collateral in Aave V4</p>}
-              {!v.pools.length && !v.morpho && !v.aave && <p className="text-muted-foreground">No known pool or lending market.</p>}
-            </div>
+            <Button asChild size="lg"><a href={swapUrl(stock)} target="_blank" rel="noreferrer">Swap on Uniswap <ExternalLink data-icon="inline-end" /></a></Button>
+            <p className="text-xs leading-5 text-muted-foreground">{buyCost !== null && buyCost > 200 && <span className="text-warning">Buying $1,000 costs about {(buyCost / 100).toFixed(0)}% over the NAV price on Aerodrome right now; Uniswap may differ. </span>}Opens a separate site with {stock.token} selected. Compare its price with the NAV price before you confirm.</p>
             {inTemplates.length > 0 && (
               <div className="flex flex-col gap-2 text-sm"><h3 className="font-medium">Ready-made targets with {stock.name}</h3>
                 <div className="flex flex-wrap gap-2">{inTemplates.map((t) => <Button key={t.id} asChild size="sm" variant="outline"><Link href={`/target?template=${t.id}`}>{t.name}</Link></Button>)}</div>
@@ -102,12 +91,11 @@ const uses = [
 ];
 
 export function Discover({ wallet, signedIn, onConnect }: { wallet: WalletSnapshot | null; signedIn: boolean; onConnect: () => void }) {
-  const [market, setMarket] = useState<Market | null>(null), [failed, setFailed] = useState(""), [filter, setFilter] = useState("all"), [open, setOpen] = useState<StockAsset | null>(null);
+  const [market, setMarket] = useState<Market | null>(null), [failed, setFailed] = useState(""), [open, setOpen] = useState<StockAsset | null>(null);
   const load = useCallback(() => { setFailed(""); getJson<Market>("market").then(setMarket).catch((e) => setFailed((e as Error).message)); }, []);
   useEffect(load, [load]);
   const of = (t: string) => market?.stocks.find((s) => s.token === t);
   const exposure = (t: string) => { const e = wallet?.exposure.find((x) => x.asset === t); return e && BigInt(e.value) > 0n ? e.value : undefined; };
-  const shown = STOCKS.filter((s) => filter === "all" || (filter === "easy" ? of(s.token)?.liquidity === "good" : venuesOf(s.token).morpho > 0 || venuesOf(s.token).aave));
   return (
     <div className="flex flex-col gap-16">
       <section className="hero-panel rise rounded-3xl border border-border px-6 py-10 md:px-12 md:py-16">
@@ -121,15 +109,11 @@ export function Discover({ wallet, signedIn, onConnect }: { wallet: WalletSnapsh
       </section>
 
       <section aria-label="Stocks">
-        <SectionHead title="Ten stocks you can hold on Base" action={
-          <ToggleGroup type="single" value={filter} onValueChange={(v) => v && setFilter(v)} spacing={2} aria-label="Filter stocks">
-            <ToggleGroupItem value="all">All</ToggleGroupItem><ToggleGroupItem value="easy">Easy to trade</ToggleGroupItem><ToggleGroupItem value="collateral">Usable as collateral</ToggleGroupItem>
-          </ToggleGroup>} />
+        <SectionHead title="Ten stocks you can hold on Base" />
         {failed && <Alert variant="destructive" className="mb-4"><AlertTriangle /><AlertTitle>Prices could not be loaded</AlertTitle><AlertDescription>{failed} <Button size="sm" variant="outline" onClick={load}>Try again</Button></AlertDescription></Alert>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          {shown.map((s, i) => <StockCard key={s.token} stock={s} index={i} data={of(s.token) ?? (failed ? { token: s.token, usd8: null, previousUsd8: null, updatedAt: null, stale: false, buyCostBps: null, sellCostBps: null, liquidity: "unknown" } : undefined)} onOpen={() => setOpen(s)} />)}
+          {STOCKS.map((s, i) => <StockCard key={s.token} stock={s} index={i} data={of(s.token) ?? (failed ? { token: s.token, usd8: null, previousUsd8: null, updatedAt: null, stale: false, buyCostBps: null, sellCostBps: null, liquidity: "unknown" } : undefined)} onOpen={() => setOpen(s)} />)}
         </div>
-        {filter === "easy" && !shown.length && <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{market ? "No stock is easy to trade at this size right now." : failed ? "Trade costs are not available." : "Measuring trade costs…"}</p>}
       </section>
 
       <section aria-label="Ready-made targets">

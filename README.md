@@ -27,7 +27,7 @@ Reverse proxy arkasında `APP_ORIGIN` değerini ziyaretçinin gördüğü tam or
 
 ## Ekranlar
 
-1. **Discover (`/`)**: adres yapıştırma kutusu, on hissenin NAV fiyatı ve $1.000'lık işlem maliyeti, hazır hedefler, havuz/borç protokolleri ve ana riskleri.
+1. **Discover (`/`)**: adres yapıştırma kutusu, on hissenin NAV fiyatı ve günlük değişimi (karta basınca o hisse seçili gelen Uniswap bağlantısı), hazır hedefler, havuz/borç protokolleri ve ana riskleri.
 2. **My wallet (`/wallet`)**: uyarılar, hedefe uyum, varlıklar ve ücretli ajanlar. Giriş yapmadan bir adrese bakmak için `/wallet#0x…` (adres sunucu loglarına düşmesin diye URL fragment'ında taşınır).
 3. **My target (`/target`)**: kullanıcı başına tek hedef; şablon, elle giriş, AI taslağı (yalnız `AI_ENDPOINT` varsa) veya paylaşım linki. Paylaşım linki yalnızca ağırlık ve risk düzeyi içerir.
 
