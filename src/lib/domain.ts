@@ -44,6 +44,7 @@ export function parseUsdc(value: string): bigint {
 // One target per user: the weights they want their wallet to move toward. Bookkeeping only; nothing is traded.
 export const TARGET_SOURCES = ["template", "custom", "ai", "shared", "agent", "purchase"] as const;
 export interface Target { user: string; name: string; source: (typeof TARGET_SOURCES)[number]; allocation: Allocation; policy: Policy; createdAt: string; updatedAt: string }
+// token is the SHA-256 of the cookie, so a leaked database cannot be used to sign in.
 export interface Session { token: string; user: string; expires: number }
 export interface Challenge { id: string; address: string; message: string; expires: number }
 // One paid agent run (x402). "pending" reserves the payment nonce while the agent runs; the report is kept only once paid.

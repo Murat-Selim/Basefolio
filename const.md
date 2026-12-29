@@ -46,7 +46,7 @@ Kaynak: `basefolio_mvp_build_spec.md`. Bu dosya uygulama kodu veya ortam yapıla
 - Agent: LLM önerisi + deterministik Policy Validator.
 - Validator: allocation toplamı %100, izinli token, minimum USDC, varlık yoğunlaşması ve risk kuralları.
 - Ücretli ayrıntılar backend erişim kontrolüyle sunulur; onchain hash/erişim kanıtı tutulur.
-- Giriş: EOA cüzdan imzası, 5 dakikalık tek kullanımlık challenge ve 24 saatlik HttpOnly oturum cookie'si. Demo giriş testnet modunda kapalıdır.
+- Giriş: EOA cüzdan imzası, 5 dakikalık tek kullanımlık challenge ve 24 saatlik HttpOnly oturum cookie'si; veritabanında cookie'nin yalnız SHA-256 özeti durur. Demo giriş testnet modunda kapalıdır.
 - SQLite demo/testnet verileri ayrı dosyalarda tutulur. Tek Node instance ve kalıcı özel disk hedeflenir; serverless/geçici dosya sistemi desteklenmez.
 - AI: opsiyonel sunucu HTTP adapter'ı. Anahtar/endpoint olmadan deterministik demo taslağı; kişiselleştirme policy kurallarıyla yapılır. Canlı LLM doğrulaması henüz yapılmadı.
 - Paper değerleme: deterministik simüle fiyat beslemesi, token birimleri ve USDC 6 ondalıklı integer. Rebalance eşiği 500 bps (5 puan) sapma; rebalance yalnızca açık kullanıcı onayıyla, paper olarak ve ücretsiz modellenir.

@@ -216,3 +216,8 @@ Geçmiş kayıtları silmeden yeni tarihli kayıt ekle. Tamamlanma iddialarını
 ## 2026-12-27 — DISC-02 sade hisse kartları
 - Kullanıcı kararı: All / Easy to trade / Collateral filtreleri ve havuz listesi yok; karttan swap sitesine gidilir.
 - Uniswap seçildi: bağlantıdaki hisseyi seçili açıyor. Aerodrome Aero'ya taşındı, yeni uygulaması token'ı bağlantıdan almadı. Gerçek swap denenmedi.
+
+## 2026-12-29 — DATA-01 veritabanı kontrolü
+- Canlı kayıt salt-okur incelendi: özel anahtar, imza, e-posta, IP yok. 28 Aralık günlük değeri eksik; CRON_SECRET kontrol edilmeli.
+- Düzeltme: AGENT-04 notundaki "gerçek ödeme denenmedi" yanlıştı; 2026-12-19'da canlıda 0,10 USDC'lik risk raporu ödenmiş ve Base'de onaylanmış.
+- Oturumlar özetlenir (yayından sonra herkes bir kez yeniden giriş yapar), değişmeyen durum yazılmaz. Eski kayıtlar silinmedi.

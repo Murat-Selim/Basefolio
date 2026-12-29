@@ -18,8 +18,11 @@ import { HEADER_REQUIRED, HEADER_RESPONSE, HEADER_SIGNATURE, decodeHeader, encod
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 class ApiError extends Error { constructor(message:string, public status=400) {super(message);} }
+// Only this hash is stored; the cookie itself never reaches the database.
+const sha256=(v:string)=>createHash("sha256").update(v).digest("hex");
+const sessionHash=(req:NextRequest)=>sha256(req.cookies.get("bf-session")?.value ?? "");
 function requireUser(req:NextRequest,s:State) {
-  const token=req.cookies.get("bf-session")?.value;
+  const token=sessionHash(req);
   const session=s.sessions.find(x=>x.token===token && x.expires>Date.now());
   if(!session) throw new ApiError("Sign in first.",401);
   if(isOnchain(appMode()) && !isAddress(session.user)) throw new ApiError("Sign in again with your wallet.",401);
@@ -147,14 +150,14 @@ async function handle(req:NextRequest) {
     const mode=appMode();
     s.sessions=s.sessions.filter(x=>x.expires>Date.now()); s.challenges=s.challenges.filter(x=>x.expires>Date.now());
     if(req.method==="GET" && route==="bootstrap") {
-      const token=req.cookies.get("bf-session")?.value, user=s.sessions.find(x=>x.token===token)?.user ?? null;
+      const token=sessionHash(req), user=s.sessions.find(x=>x.token===token)?.user ?? null;
       const purchases=user?s.purchases.filter(p=>p.user===user && p.mode===mode).map(p=>({strategyId:p.strategyId,version:p.version,name:s.strategies.find(x=>x.id===p.strategyId)?.name ?? "Strategy"})):[];
       return { mode, user, target:user?publicTarget(targetOf(s,user)):null, purchases, aiConfigured:!!process.env.AI_ENDPOINT, agents:agentInfo(mode) };
     }
     if(req.method==="POST" && route==="auth/demo") {
       if(mode!=="demo") throw new ApiError(`Demo sign-in is disabled in ${mode} mode.`,403);
       cookie=randomBytes(32).toString("hex"); const user="demo:guest";
-      s.sessions.push({token:cookie,user,expires:Date.now()+86400000}); return {user};
+      s.sessions.push({token:sha256(cookie),user,expires:Date.now()+86400000}); return {user};
     }
     if(req.method==="POST" && route==="auth/challenge") {
       const address=z.string().refine(isAddress).parse(body.address).toLowerCase();
@@ -168,9 +171,9 @@ async function handle(req:NextRequest) {
       const c=s.challenges.find(x=>x.id===id); if(!c) throw new ApiError("The sign-in request is invalid or has expired.",401);
       if(!await verifyMessage({address:c.address as Address,message:c.message,signature})) throw new ApiError("The signature could not be verified.",401);
       s.challenges=s.challenges.filter(x=>x.id!==id); cookie=randomBytes(32).toString("hex");
-      s.sessions.push({token:cookie,user:c.address,expires:Date.now()+86400000}); return {user:c.address};
+      s.sessions.push({token:sha256(cookie),user:c.address,expires:Date.now()+86400000}); return {user:c.address};
     }
-    if(req.method==="POST" && route==="auth/logout") { const t=req.cookies.get("bf-session")?.value; s.sessions=s.sessions.filter(x=>x.token!==t); cookie=""; return {ok:true}; }
+    if(req.method==="POST" && route==="auth/logout") { const t=sessionHash(req); s.sessions=s.sessions.filter(x=>x.token!==t); cookie=""; return {ok:true}; }
     const user=requireUser(req,s);
     if(req.method==="POST" && route==="target") return {target:saveTarget(s,user,targetSchema.parse(body))};
     if(req.method==="POST" && route==="target/remove") { s.targets=(s.targets ?? []).filter(t=>t.user!==user); return {ok:true}; }

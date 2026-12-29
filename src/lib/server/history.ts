@@ -8,11 +8,12 @@ import { readWallet } from "./wallet";
 // Wallets that signed in within this window keep getting a daily value without opening the site.
 export const ACTIVE_MS = 60 * 86_400_000;
 const PARALLEL = 3;
+const SEEN_STEP_MS = 86_400_000; // the last visit is kept to the day, so a refresh alone writes nothing
 
 function put(s: State, snapshot: WalletSnapshot, seen?: number): DayValue[] {
   const user = snapshot.address.toLowerCase(), all = (s.valueHistory ??= []);
   let mine = all.find(h => h.user === user);
-  if (mine && seen) mine.seen = seen;
+  if (mine && seen && seen - mine.seen >= SEEN_STEP_MS) mine.seen = seen;
   // A partial read would look like a loss, and an empty wallet has no history to start.
   if (snapshot.partial || (!mine && !snapshot.positions.length)) return mine?.days ?? [];
   if (!mine) all.push(mine = { user, seen: seen ?? Date.now(), days: [] });

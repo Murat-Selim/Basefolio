@@ -73,7 +73,10 @@ export async function remoteTransact<T>(clientPromise: Promise<Client>, mode: Ap
     }
     const state = JSON.parse(String(row.data)) as State;
     const result = await action(state);
-    const update = await client.execute({ sql: "UPDATE app_state SET data = ?, version = version + 1 WHERE mode = ? AND version = ?", args: [JSON.stringify(state), mode, Number(row.version)] });
+    // Reads leave the row alone: no write, no version bump, no conflict for other requests.
+    const next = JSON.stringify(state);
+    if (next === String(row.data)) return result;
+    const update = await client.execute({ sql: "UPDATE app_state SET data = ?, version = version + 1 WHERE mode = ? AND version = ?", args: [next, mode, Number(row.version)] });
     if (update.rowsAffected === 1) return result;
     await new Promise(r => setTimeout(r, 20 + Math.random() * 80 * (attempt + 1)));
   }
@@ -112,7 +115,8 @@ async function localTransact<T>(action: (state: State) => T | Promise<T>): Promi
       }
       const state = JSON.parse(row.data) as State;
       const result = await action(state);
-      db.prepare("UPDATE app_state SET data = ? WHERE id = 1").run(JSON.stringify(state));
+      const next = JSON.stringify(state);
+      if (next !== row.data) db.prepare("UPDATE app_state SET data = ? WHERE id = 1").run(next);
       db.exec("COMMIT");
       return result;
     } catch(e) {

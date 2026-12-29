@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
@@ -30,7 +31,7 @@ test("a visit saves today's value; the daily job needs its secret, skips inactiv
   const holdings = async () => (await GET(req("wallet/holdings", "GET", { cookie: "bf-session=t" }))).json();
   const cron = (auth?: string) => POST(req("cron/values", "POST", auth ? { authorization: auth } : {}));
   const g = globalThis as { basefolioMainnetReader?: MainnetReader }, good = fakeReader(user);
-  await transact(s => { s.sessions.push({ token: "t", user, expires: Date.now() + 60_000 }); });
+  await transact(s => { s.sessions.push({ token: createHash("sha256").update("t").digest("hex"), user, expires: Date.now() + 60_000 }); });
   try {
     g.basefolioMainnetReader = { ...good, multicall: async o => (await good.multicall(o)).map((r, i) => (i === 0 ? { status: "failure" as const, error: new Error("rpc") } : r)) } as MainnetReader;
     assert.deepEqual((await holdings()).history, [], "a partial read starts no history");

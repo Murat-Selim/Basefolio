@@ -10,7 +10,7 @@ import { remoteTransact, tursoProblem } from "../src/lib/server/store";
 import type { State } from "../src/lib/domain";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { GET } from "../src/app/api/[...path]/route";
+import { GET, POST } from "../src/app/api/[...path]/route";
 
 // The Turso path, exercised against a local libSQL file (same SQL, no network). Not a hosted Turso run.
 const fileUrl = async () => pathToFileURL(path.join(await mkdtemp(path.join(os.tmpdir(), "basefolio-libsql-")), "db.sqlite")).href;
@@ -33,6 +33,16 @@ test("API uses TURSO_DATABASE_URL when set and reports an unreachable database c
   const ok = await GET(new NextRequest("http://localhost:3000/api/bootstrap"));
   assert.equal(ok.status, 200);
   assert.equal((await ok.json()).mode, "demo");
+  // Reading writes nothing, and the database holds only a hash of the session cookie.
+  const db = createClient({ url: process.env.TURSO_DATABASE_URL! }), row = async () => (await db.execute("SELECT data, version FROM app_state WHERE mode = 'demo'")).rows[0];
+  const signIn = await POST(new NextRequest("http://localhost:3000/api/auth/demo", { method: "POST", body: "{}", headers: { origin: "http://localhost:3000", host: "localhost:3000" } }));
+  const cookie = signIn.cookies.get("bf-session")!.value, before = await row();
+  assert.ok(!String(before.data).includes(cookie), "the raw cookie is not stored");
+  const user = async (value: string) => (await (await GET(new NextRequest("http://localhost:3000/api/bootstrap", { headers: { cookie: `bf-session=${value}` } }))).json()).user;
+  assert.equal(await user(cookie), "demo:guest");
+  assert.equal(await user((JSON.parse(String(before.data)) as State).sessions[0].token), null, "a stored hash cannot be used as a cookie");
+  assert.equal((await row()).version, before.version, "reads do not rewrite the state");
+  db.close();
   const reset = () => { (globalThis as { basefolioRemote?: unknown }).basefolioRemote = undefined; };
   const error = async () => { reset(); const r = await GET(new NextRequest("http://localhost:3000/api/bootstrap")); assert.equal(r.status, 503); return (await r.json()).error as string; };
   // Missing token (e.g. a Netlify variable not scoped to Functions) is named, not guessed.
